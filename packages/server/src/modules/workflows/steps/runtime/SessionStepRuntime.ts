@@ -169,6 +169,24 @@ export class SessionStepRuntime implements StepPartner, Pick<StepRuntime, 'treeC
     if (sessionId !== null) await this.deps.conversations.release(sessionId);
   }
 
+  async letGoAtRest(stepRowId: number): Promise<boolean> {
+    const row = this.deps.rows.get(stepRowId);
+    const sessionId = this.sessions.get(stepRowId) ?? row?.sessionId ?? null;
+    if (sessionId === null) return true;
+    const absence = this.deps.conversations.absence(sessionId);
+    if (absence !== null) return absence !== 'in_terminal';
+    const commandId = row?.commandId ?? null;
+    const atRest = (): boolean => {
+      if (commandId === null) return true;
+      const { working, background, scheduled, requestId } = this.deps.conversations.look(sessionId, commandId);
+      return !working && !background && !scheduled && requestId === null;
+    };
+    if (!atRest()) return false;
+    await this.deps.conversations.release(sessionId);
+    // A message that came while it was being ended keeps the process.
+    return atRest();
+  }
+
   async releaseAfterStep(stepRowId: number): Promise<void> {
     const row = this.deps.rows.get(stepRowId);
     const sessionId = this.sessions.get(stepRowId) ?? row?.sessionId ?? null;

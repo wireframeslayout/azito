@@ -16,18 +16,15 @@ export interface FireList {
   fires: AutomationFireView[];
   /** Null: there are no older ones. */
   nextBefore: number | null;
-}
-
-interface Page {
-  fires: AutomationFireView[];
-  nextBefore: number | null;
+  /** The folders of fires that are over that are still there. */
+  worktreesLeft: number;
 }
 
 class Refused extends Error {
   constructor(readonly refusal: SessionRefusal) { super(refusal.error); }
 }
 
-async function readPage(automationId: number, limit: number, before: number | null): Promise<Page> {
+async function readPage(automationId: number, limit: number, before: number | null): Promise<FireList> {
   const { status, body } = await withRequestTimeout((signal) => callApiWithStatus('GET /api/automations/:id/fires', {
     params: { id: String(automationId) },
     query: { limit: String(limit), ...(before !== null && { before: String(before) }) },
@@ -65,16 +62,19 @@ const newestFirst = (fires: Iterable<AutomationFireView>): AutomationFireView[] 
  */
 async function readNewest(
   automationId: number, held: FireList | null, changed: readonly number[],
-): Promise<{ pages: Page; singles: AutomationFireView[] }> {
+): Promise<{ pages: FireList; singles: AutomationFireView[] }> {
   const waited = held?.fires.filter(isActive) ?? [];
   const oldestWaited = waited.length > 0 ? waited[waited.length - 1].id : null;
   const newest = held?.fires[0]?.number ?? null;
   const fires: AutomationFireView[] = [];
   let before: number | null = null;
+  let worktreesLeft = 0;
   for (let read = 0; read < MAX_REREAD_PAGES; read += 1) {
-    const page: Page = await readPage(automationId, PAGE, before);
+    const page: FireList = await readPage(automationId, PAGE, before);
     fires.push(...page.fires);
     before = page.nextBefore;
+    // As the newest read of it says.
+    if (read === 0) worktreesLeft = page.worktreesLeft;
     const last = page.fires[page.fires.length - 1];
     const joined = newest === null || (last !== undefined && last.number <= newest + 1);
     const reached = oldestWaited === null || (last !== undefined && last.id <= oldestWaited);
@@ -82,18 +82,18 @@ async function readNewest(
   }
   const lowest = fires[fires.length - 1]?.id ?? Infinity;
   const older = [...waited.map((fire) => fire.id), ...changed].filter((id) => id < lowest);
-  return { pages: { fires, nextBefore: before }, singles: await readFires(automationId, older) };
+  return { pages: { fires, nextBefore: before, worktreesLeft }, singles: await readFires(automationId, older) };
 }
 
 /** What was just read over what is held. Where the two no longer meet, what was held is let go, to be read again by asking for more. */
-export function mergeNewest(held: FireList | null, { pages, singles }: { pages: Page; singles: AutomationFireView[] }): FireList {
+export function mergeNewest(held: FireList | null, { pages, singles }: { pages: FireList; singles: AutomationFireView[] }): FireList {
   const lowest = pages.fires[pages.fires.length - 1];
   const meets = held !== null && held.fires.length > 0 && lowest !== undefined && lowest.number <= held.fires[0].number + 1;
-  if (!meets) return { fires: pages.fires, nextBefore: pages.nextBefore };
+  if (!meets) return pages;
   const byId = new Map([...held.fires, ...pages.fires, ...singles].map((fire) => [fire.id, fire]));
   // The end of the list is that of whichever reaches further back.
   const further = held.fires[held.fires.length - 1].id < lowest.id;
-  return { fires: newestFirst(byId.values()), nextBefore: further ? held.nextBefore : pages.nextBefore };
+  return { fires: newestFirst(byId.values()), nextBefore: further ? held.nextBefore : pages.nextBefore, worktreesLeft: pages.worktreesLeft };
 }
 
 export function useAutomationFires(automationId: number) {
@@ -153,7 +153,7 @@ export function useAutomationFires(automationId: number) {
     try {
       const page = await readPage(automationId, PAGE, before);
       // Only while the list still ends where this goes on from.
-      if (alive.current) setList((now) => (now?.nextBefore === before ? { fires: [...now.fires, ...page.fires], nextBefore: page.nextBefore } : now));
+      if (alive.current) setList((now) => (now?.nextBefore === before ? { ...page, fires: [...now.fires, ...page.fires] } : now));
     } catch (err) {
       if (alive.current) setMoreError(refusalIn(err));
     } finally {

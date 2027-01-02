@@ -15,6 +15,28 @@ export async function putBackAside(files: Pick<IFileOps, 'rename' | 'stat'>, fol
   await files.rename(asideOf(folder), folder);
 }
 
+/** Where a worktree's folder is. `aside`: left under the name of a check of whether it is free. */
+export type FolderState = { state: 'gone' } | { state: 'there' } | { state: 'aside'; aside: string };
+
+/** As it is seen now; nothing is changed. */
+export async function seeFolder(files: Pick<IFileOps, 'stat'>, folder: string): Promise<FolderState> {
+  const aside = asideOf(folder);
+  if (await files.stat(aside) !== null) return { state: 'aside', aside };
+  return await files.stat(folder) === null ? { state: 'gone' } : { state: 'there' };
+}
+
+/**
+ * The one look before a folder is taken to be gone: one left under its other name is put back first, and where that cannot
+ * be done it is said to be there still.
+ */
+export async function lookForFolder(files: Pick<IFileOps, 'rename' | 'stat'>, folder: string): Promise<FolderState> {
+  // A failure to rename it back is what `aside` says.
+  await putBackAside(files, folder).catch((err: unknown) => {
+    console.warn(`[folders] ${asideOf(folder)} could not be renamed back: ${err instanceof Error ? err.message : String(err)}`);
+  });
+  return seeFolder(files, folder);
+}
+
 /**
  * Whether no process has the folder, or anything in it, open. Windows does not remove such a folder, and a removal tried
  * anyway stops half way; it does not rename it either, so it is renamed and renamed back. A process that was just ended

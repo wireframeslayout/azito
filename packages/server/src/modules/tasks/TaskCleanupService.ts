@@ -1,4 +1,5 @@
 import { readdirSync, unlinkSync } from 'fs';
+import { KeyedMutex } from '../../shared/keyedMutex';
 import { taskResourceName } from '../../shared/resourceNames';
 import * as path from 'path';
 import type { StepsHold } from '../runs/Run';
@@ -9,7 +10,7 @@ import { recordedTempFilePaths, recordedTempFilePathsOnHost } from './recordedTe
 import type { IServerRepository, ServerConfig } from '../servers/Server';
 import type { MuxDriverRegistry } from '../tmux/MuxDriverRegistry';
 import { keptFor, type KeptReason } from '../git/keptReason';
-import { putBackAside } from '../git/waitUntilFree';
+import { lookForFolder } from '../git/waitUntilFree';
 import type { WorktreeServiceFactory } from '../git/WorktreeServiceFactory';
 import type { TransportFactory } from '../servers/transport/TransportFactory';
 import type { IProjectServerRepository } from '../projects/ProjectServer';
@@ -76,6 +77,11 @@ function removeTempFiles(taskId: number, taskTempFiles: TaskTempFiles, recorded:
   }
 }
 
+/** What became of the removal of a run's worktree. */
+export type StepsRemoval = 'removed' | 'absent' | KeptWorktree;
+
+const keptOf = (removal: StepsRemoval): KeptWorktree | null => (typeof removal === 'string' ? null : removal);
+
 /** The real path of an existing entry, or null when there is none. */
 async function realpathIfExists(files: IFileOps, filePath: string): Promise<string | null> {
   try {
@@ -84,6 +90,23 @@ async function realpathIfExists(files: IFileOps, filePath: string): Promise<stri
     if (e instanceof FileOpsError && e.code === 'NOT_FOUND') return null;
     throw e;
   }
+}
+
+/** A workflow run's worktree about to be removed. */
+export interface StepsPlace {
+  path: string;
+  branch: string;
+  /** The repository it is a worktree of. */
+  repoDir: string;
+  transport: IServerTransport;
+}
+
+/** More that a removal by itself asks, and does, while the folder is held. */
+export interface DueRemoval {
+  /** Asked right before it is removed: why it stays, or null. */
+  keeps(place: StepsPlace): Promise<KeptReason | null>;
+  /** It is gone. */
+  removed(place: StepsPlace): Promise<void>;
 }
 
 /** A workflow run's worktree a cleanup left where it is, and why. */
@@ -109,6 +132,9 @@ export interface TaskCleanupDeps {
 }
 
 export class TaskCleanupService {
+  /** One removal of a task's run worktree at a time: a deletion and a clearing by itself may meet. */
+  private readonly removals = new KeyedMutex();
+
   constructor(private deps: TaskCleanupDeps) {}
 
   /**
@@ -233,7 +259,7 @@ export class TaskCleanupService {
 
     // A workflow run's worktree is judged by what it holds, not by the path the current run happens to carry.
     const made = this.deps.taskRepo.stepsHold(task.id)?.worktree ?? null;
-    let kept = made ? await this.removeStepsWorktree({ taskId: task.id }, made) : null;
+    let kept = made ? keptOf(await this.removeStepsWorktree({ taskId: task.id }, made)) : null;
     if (kept) log.warn(`[task-cleanup] Keeping the worktree ${kept.path} of task ${task.id}: ${kept.reason}`);
 
     let left: KeptWorktree | null = null;
@@ -305,24 +331,45 @@ export class TaskCleanupService {
    */
   async removeStepsWorktreeOf(removal: Removal): Promise<KeptWorktree | null> {
     const made = this.deps.taskRepo.stepsHold(removal.taskId)?.worktree;
-    return made ? this.removeStepsWorktree(removal, made) : null;
+    return made ? keptOf(await this.removeStepsWorktree(removal, made)) : null;
   }
 
-  private async removeStepsWorktree(removal: Removal, { path: worktreePath, branch, plannedBranch, serverName }: NonNullable<StepsHold['worktree']>): Promise<KeptWorktree | null> {
+  /**
+   * As `removeStepsWorktreeOf`, for a removal nobody asked for, which `due` holds to more. `absent`: there was nothing to
+   * remove.
+   */
+  async removeStepsWorktreeWhenDue(removal: Removal, due: DueRemoval): Promise<StepsRemoval> {
+    const made = this.deps.taskRepo.stepsHold(removal.taskId)?.worktree;
+    return made ? this.removeStepsWorktree(removal, made, due) : 'absent';
+  }
+
+  private removeStepsWorktree(removal: Removal, made: NonNullable<StepsHold['worktree']>, due?: DueRemoval): Promise<StepsRemoval> {
+    return this.removals.withLock(String(removal.taskId), () => this.removeStepsWorktreeHeld(removal, made, due));
+  }
+
+  private async removeStepsWorktreeHeld(
+    removal: Removal, { path: worktreePath, branch, plannedBranch, serverName }: NonNullable<StepsHold['worktree']>, due: DueRemoval | undefined,
+  ): Promise<StepsRemoval> {
     const keep = (why: KeptReason, unverifiable = false): KeptWorktree => ({ path: worktreePath, ...why, unverifiable });
     const server = this.deps.serverRepo.findByName(serverName);
     if (!server) return keep(keptFor('server_missing', `its place cannot be checked: server ${serverName} is not registered`, serverName), true);
     try {
       const transport = this.deps.transportFactory.getTransport(server);
       // Not taken for gone while it lies under the name of a check that was cut off.
-      await putBackAside(transport.files(), worktreePath);
-      if (await transport.files().stat(worktreePath) === null) return null;
+      const found = await lookForFolder(transport.files(), worktreePath);
+      if (found.state === 'aside') return keep(keptFor('moved_aside', `it was left at ${found.aside} and could not be renamed back`, found.aside));
+      if (found.state === 'gone') return 'absent';
       // The host's own path rules: the ones its file operations follow.
       const { platform } = transport.files();
       const api = hostPathFor(platform);
       const worktrees = api.dirname(worktreePath);
       const unconfirmed = keptFor('unconfirmed', 'it was never confirmed as this task\'s worktree');
       if (taskIdOfWorktreePath(platform, worktreePath) !== removal.taskId || api.basename(worktrees) !== '.worktrees') return keep(unconfirmed);
+      // A worktree that was made and has lost its `.git` is what a removal left half way: git there would speak of the
+      // repository around it.
+      if (branch !== null && await transport.files().stat(api.join(worktreePath, '.git'), { followLinks: false }) === null) {
+        return keep(keptFor('partly_removed', 'it is only partly removed: look at what is left, delete the folder by hand and run git worktree prune', worktreePath));
+      }
       const service = this.deps.worktreeServiceFactory.create(transport);
       const reason = await this.deps.folders.whileUnused(server.name, transport.files(), worktreePath, removal, async () => {
         if (branch === null) {
@@ -330,9 +377,16 @@ export class TaskCleanupService {
           if (plannedBranch === null) return unconfirmed;
           if (await service.takeUpPlanned(api.dirname(worktrees), worktreePath, plannedBranch) === 'absent') return null;
         }
-        return service.removeIfClean(api.dirname(worktrees), worktreePath);
+        const repoDir = api.dirname(worktrees);
+        // Asked for by a person, the branch stays; a removal by itself may drop it.
+        if (!due) return service.removeIfClean(repoDir, worktreePath, true);
+        if (branch === null) return unconfirmed;
+        const place = { path: worktreePath, branch, repoDir, transport };
+        const held = await due.keeps(place) ?? await service.removeIfClean(repoDir, worktreePath, false);
+        if (held === null) await due.removed(place);
+        return held;
       });
-      return reason === null ? null : keep(reason);
+      return reason === null ? 'removed' : keep(reason);
     } catch (e) {
       const { message } = e as Error;
       return keep(keptFor('check_failed', message, message));

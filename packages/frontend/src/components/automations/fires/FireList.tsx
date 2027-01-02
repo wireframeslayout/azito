@@ -26,6 +26,10 @@ import FireRow from './FireRow';
 import { readFire, useAutomationFires } from './useAutomationFires';
 import './fires.css';
 
+/** What of a fire decides how tall its row is, and whether it is folded. */
+type DrawnAs = { foldable: boolean; worktree: AutomationFireView['worktree'] };
+const drawnAs = (fire: AutomationFireView): DrawnAs => ({ foldable: isFoldable(fire), worktree: fire.worktree });
+
 interface FireListProps {
   automation: AutomationView;
   isVisible: boolean;
@@ -69,20 +73,27 @@ export default function FireList({ automation, isVisible, open }: FireListProps)
    * While something is pressed nothing is added and nothing is folded anew: the fires there were, each as it was folded.
    * What came since waits, and older ones asked for are added at the end.
    */
-  const frozen = useRef(new Map<number, boolean>());
+  const frozen = useRef(new Map<number, DrawnAs>());
+  const heldLeft = useRef(0);
   const [, setShownAgain] = useState(0);
   /** What the person started from here is shown as it comes, held or not. */
   const own = useRef(new Set<number>());
   const fires = list?.fires ?? [];
   // Also where none of what was held is read any more (more came than a read again reaches): there is nothing to hold.
-  if (!still || !fires.some((fire) => frozen.current.has(fire.id))) frozen.current = new Map(fires.map((fire) => [fire.id, isFoldable(fire)]));
-  else {
+  if (!still || !fires.some((fire) => frozen.current.has(fire.id))) {
+    frozen.current = new Map(fires.map((fire) => [fire.id, drawnAs(fire)]));
+    heldLeft.current = list?.worktreesLeft ?? 0;
+  } else {
     const oldest = Math.min(...frozen.current.keys());
-    for (const fire of fires) if (fire.id < oldest) frozen.current.set(fire.id, isFoldable(fire));
+    for (const fire of fires) if (fire.id < oldest) frozen.current.set(fire.id, drawnAs(fire));
   }
-  const shown = fires.filter((fire) => frozen.current.has(fire.id) || own.current.has(fire.id));
+  // What came to be said of a folder since is a line more: it waits like the rest.
+  const shown = fires.filter((fire) => frozen.current.has(fire.id) || own.current.has(fire.id)).map((fire) => {
+    const held = frozen.current.get(fire.id);
+    return held ? { ...fire, worktree: held.worktree } : fire;
+  });
   const waitingBelow = fires.length - shown.length;
-  const rows = fireRows(shown, openGroups, list?.nextBefore != null, groupKeys.current, (fire) => frozen.current.get(fire.id) ?? isFoldable(fire));
+  const rows = fireRows(shown, openGroups, list?.nextBefore != null, groupKeys.current, (fire) => frozen.current.get(fire.id)?.foldable ?? isFoldable(fire));
   const showNew = () => {
     frozen.current.clear();
     setShownAgain((count) => count + 1);
@@ -187,6 +198,7 @@ export default function FireList({ automation, isVisible, open }: FireListProps)
             {waitingBelow > 0 && <Button size="sm" data-press={pressValue('new', 'new')} onClick={showNew}>{t('fires.arrived')}</Button>}
           </div>
         </div>
+        {heldLeft.current > 0 && <p className="fire-list-left">{t('fires.worktreesLeft', { count: heldLeft.current })}</p>}
         {error && (
           <Notice tone="warning" role="alert" action={<Button size="sm" onClick={() => refresh()}>{t('retry')}</Button>}>
             <VisibleText text={t('fires.stale')} />

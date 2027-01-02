@@ -10,7 +10,7 @@ import type { ParentHeadTrail } from '../batch/parentHeadTrail';
 import { SqliteRunItemRepository } from '../batch/SqliteRunItemRepository';
 import { isBatchStart, type BatchStart, type PartnerStart, type RestoredStep, type StepRecoveryDecision, type StepRecoveryRow, type StepRuntime, type StepStart, type TreeReport, type PushAsked } from './StepRuntime';
 
-type RowPartner = Pick<StepRuntime, 'answer' | 'cancel' | 'release' | 'releaseAfterStep' | 'resume' | 'decideRecovery' | 'isBusy'>;
+type RowPartner = Pick<StepRuntime, 'answer' | 'cancel' | 'release' | 'letGoAtRest' | 'releaseAfterStep' | 'resume' | 'decideRecovery' | 'isBusy'>;
 
 /** What carries out the rows of the kinds of step that are conversations. */
 export interface StepPartner extends RowPartner {
@@ -79,6 +79,10 @@ export class KindStepRuntime implements StepRuntime {
 
   async release(stepRowId: number): Promise<void> {
     return this.ofRow(stepRowId).release(stepRowId);
+  }
+
+  async letGoAtRest(stepRowId: number): Promise<boolean> {
+    return this.ofRow(stepRowId).letGoAtRest(stepRowId);
   }
 
   async releaseAfterStep(stepRowId: number): Promise<void> {

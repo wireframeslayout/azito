@@ -8,7 +8,7 @@ const WORDED: ReadonlySet<string> = new Set([
   'worktree_other_server', 'branch_changed', 'worktree_unavailable', 'input_policy_deny', 'harness_unsupported', 'extra_args_unsupported',
   'unknown_variables', 'workflow_not_found', 'workflow_broken', 'profile_not_found', 'conversation_profiles', 'skill_not_found',
   'skill_broken', 'skill_unreadable', 'module_not_found', 'too_large', 'target_invalid', 'run_not_found', 'hub_stopping', 'id_reused',
-  'insufficient_resources', 'start_withdrawn', 'items_required', 'workflow_not_standalone',
+  'insufficient_resources', 'start_withdrawn', 'items_required', 'workflow_not_standalone', 'folder_being_removed',
   'owned_by_batch', 'previous_batch_unsettled', 'items_too_many', 'max_parallel_invalid', 'item_request_empty', 'item_after_cycle',
   'item_after_unknown', 'item_is_self', 'item_not_child', 'item_project_mismatch', 'item_archived', 'item_run_active',
   'item_steps_still_running', 'item_unreadable', 'item_choice_required', 'item_previous_worktree', 'item_choice_invalid',

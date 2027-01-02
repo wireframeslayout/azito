@@ -105,7 +105,7 @@ describe('RemoteWorktreeService', () => {
       const { svc, gitTexts, fileCalls } = setup();
       const result = await svc.create(WD, 42, 'my-task', 'main', undefined, NONE);
 
-      expect(result).toEqual({ path: `${WD}/.worktrees/g2-42`, branch: 'task/g2-42-my-task' });
+      expect(result).toEqual({ path: `${WD}/.worktrees/g2-42`, branch: 'task/g2-42-my-task', madeBranch: true });
       expect(fileCalls.slice(0, 2)).toEqual([`realpath ${WD}`, `create ${WD}/.worktrees`]);
       expect(gitTexts()).toEqual([
         'git rev-parse --verify --quiet refs/heads/main',

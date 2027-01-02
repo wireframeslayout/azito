@@ -446,6 +446,35 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     expect(() => report(a)).toThrow('No step waits for this report');
   });
 
+  it('ends the processes of a stopped step once it has stopped, keeps its record, and starts one again for what is said next', async () => {
+    await start();
+    const run = makeRun([step('a')], { a: `hold:${flag('a')}` });
+    await execution.runner.begin(run);
+    const a = await handedOver('a');
+    await execution.runner.stop(run);
+    await stepsUntil(() => liveClaudes(fixture).length === 0, 'the process of the stopped step to end');
+    expect(rowOf('a')).toMatchObject({ state: 'cancelled', reason: 'stopped_by_user' });
+    const { session, turns } = harness.sessions.service.detail(a.sessionId!);
+    expect([session.id, turns.length]).toEqual([a.sessionId, 1]);
+
+    const id = randomUUID();
+    await harness.sessions.service.send(a.sessionId!, { id, text: 'and now?', kind: 'typed' });
+    await stepsUntil(() => harness.sessions.service.commandState(id) !== null && deliveries(fixture, id) === 1, 'the next message to be handed over');
+    expect(liveClaudes(fixture)).toHaveLength(1);
+  });
+
+  it('ends the process behind a confirmation that is stopped', async () => {
+    await start();
+    const run = makeRun([step('a', [], { confirm: true })], { a: '' });
+    await execution.runner.begin(run);
+    const a = await handedOver('a');
+    report(a);
+    await stateIs('a', 'confirm');
+    expect(liveClaudes(fixture)).toHaveLength(1);
+    await execution.runner.stop(run);
+    await stepsUntil(() => liveClaudes(fixture).length === 0, 'the process to end');
+  });
+
   it('waits for a place instead of failing', async () => {
     await start({ maxChatsOf: () => 1 });
     const run = makeRun([step('a', [], { profiles: ['p1', 'p2'] })], { a: `hold:${flag('a')}{{selfReview.attempt}}` });

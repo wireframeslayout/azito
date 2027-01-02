@@ -318,7 +318,8 @@
     "fire_not_found": "その回はもうありません",
     "fire_not_ended": "その回はまだ終わっていません",
     "fire_has_no_issue": "イシューの回ではありません",
-    "target_not_issues": "このオートメーションは、いまはイシューを対象にしていません"
+    "target_not_issues": "このオートメーションは、いまはイシューを対象にしていません",
+    "worktree_cleanup_running": "作業フォルダーを片付けている途中です。少し待ってから、もう一度消してください。"
   },
   "field": {
     "id": "識別子",
@@ -511,7 +512,9 @@
       "worktree_changed": "作業ツリーが変わっていました"
     },
     "arrived": "新しい回があります",
-    "mixedReasons": "理由はいろいろ"
+    "mixedReasons": "理由はいろいろ",
+    "worktreeRemoved": "作業フォルダーは片付けました（変更なし）",
+    "worktreesLeft": "残っている作業フォルダー: {{count}} 個。片付け方は、オートメーションの文書を見てください。"
   },
   "trial": {
     "title": "いま 1 回だけ試す: {{name}}",

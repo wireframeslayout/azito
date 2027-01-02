@@ -129,7 +129,9 @@ export async function createTaskWorktree(
 }
 
 /** What follows once the worktree is there and known to be inside the project: it is saved and made ready to work in. */
-export async function recordTaskWorktree(deps: TaskWorktreeDeps, request: TaskWorktreeRequest, wt: WorktreeInfo): Promise<void> {
+export async function recordTaskWorktree(
+  deps: TaskWorktreeDeps, request: TaskWorktreeRequest, wt: Pick<WorktreeInfo, 'path' | 'branch' | 'keptAside'>,
+): Promise<void> {
   const { server, task, unitId, workingDir, baseBranch } = request;
   const { taskRepo } = deps;
   // `task.branch` is not written: it is hashed into the execution-gate fingerprint (`branches.work`), and writing the resolved branch

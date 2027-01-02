@@ -805,6 +805,75 @@
                               "number",
                               "null"
                             ]
+                          },
+                          "worktree": {
+                            "anyOf": [
+                              {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "state": {
+                                        "type": "string",
+                                        "const": "removed"
+                                      }
+                                    },
+                                    "required": [
+                                      "state"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "state": {
+                                        "type": "string",
+                                        "const": "kept"
+                                      },
+                                      "code": {
+                                        "type": "string",
+                                        "enum": [
+                                          "not_on_branch",
+                                          "uncommitted_changes",
+                                          "ignored_files",
+                                          "unseen_changes",
+                                          "nested_worktree",
+                                          "nested_repository",
+                                          "in_use",
+                                          "git_refused",
+                                          "changes_unreadable",
+                                          "index_unreadable",
+                                          "server_missing",
+                                          "unconfirmed",
+                                          "check_failed",
+                                          "in_use_elsewhere",
+                                          "own_window_open",
+                                          "has_commits",
+                                          "has_pull_request",
+                                          "conversation_at_work",
+                                          "partly_removed",
+                                          "moved_aside",
+                                          "loose_commits"
+                                        ]
+                                      },
+                                      "detail": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "state",
+                                      "code",
+                                      "detail"
+                                    ]
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -824,7 +893,8 @@
                           "endedAt",
                           "issue",
                           "unattendedAuthor",
-                          "rerunOf"
+                          "rerunOf",
+                          "worktree"
                         ]
                       }
                     }
@@ -3455,7 +3525,13 @@
                                   "unconfirmed",
                                   "check_failed",
                                   "in_use_elsewhere",
-                                  "own_window_open"
+                                  "own_window_open",
+                                  "has_commits",
+                                  "has_pull_request",
+                                  "conversation_at_work",
+                                  "partly_removed",
+                                  "moved_aside",
+                                  "loose_commits"
                                 ]
                               },
                               "detail": {
@@ -9284,7 +9360,13 @@
                             "unconfirmed",
                             "check_failed",
                             "in_use_elsewhere",
-                            "own_window_open"
+                            "own_window_open",
+                            "has_commits",
+                            "has_pull_request",
+                            "conversation_at_work",
+                            "partly_removed",
+                            "moved_aside",
+                            "loose_commits"
                           ]
                         },
                         "detail": {
@@ -9407,7 +9489,13 @@
                             "unconfirmed",
                             "check_failed",
                             "in_use_elsewhere",
-                            "own_window_open"
+                            "own_window_open",
+                            "has_commits",
+                            "has_pull_request",
+                            "conversation_at_work",
+                            "partly_removed",
+                            "moved_aside",
+                            "loose_commits"
                           ]
                         },
                         "detail": {
@@ -9619,6 +9707,75 @@
                               "number",
                               "null"
                             ]
+                          },
+                          "worktree": {
+                            "anyOf": [
+                              {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "state": {
+                                        "type": "string",
+                                        "const": "removed"
+                                      }
+                                    },
+                                    "required": [
+                                      "state"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "state": {
+                                        "type": "string",
+                                        "const": "kept"
+                                      },
+                                      "code": {
+                                        "type": "string",
+                                        "enum": [
+                                          "not_on_branch",
+                                          "uncommitted_changes",
+                                          "ignored_files",
+                                          "unseen_changes",
+                                          "nested_worktree",
+                                          "nested_repository",
+                                          "in_use",
+                                          "git_refused",
+                                          "changes_unreadable",
+                                          "index_unreadable",
+                                          "server_missing",
+                                          "unconfirmed",
+                                          "check_failed",
+                                          "in_use_elsewhere",
+                                          "own_window_open",
+                                          "has_commits",
+                                          "has_pull_request",
+                                          "conversation_at_work",
+                                          "partly_removed",
+                                          "moved_aside",
+                                          "loose_commits"
+                                        ]
+                                      },
+                                      "detail": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "state",
+                                      "code",
+                                      "detail"
+                                    ]
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -9638,7 +9795,8 @@
                           "endedAt",
                           "issue",
                           "unattendedAuthor",
-                          "rerunOf"
+                          "rerunOf",
+                          "worktree"
                         ]
                       }
                     }
@@ -16889,6 +17047,75 @@
                               "number",
                               "null"
                             ]
+                          },
+                          "worktree": {
+                            "anyOf": [
+                              {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "state": {
+                                        "type": "string",
+                                        "const": "removed"
+                                      }
+                                    },
+                                    "required": [
+                                      "state"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "state": {
+                                        "type": "string",
+                                        "const": "kept"
+                                      },
+                                      "code": {
+                                        "type": "string",
+                                        "enum": [
+                                          "not_on_branch",
+                                          "uncommitted_changes",
+                                          "ignored_files",
+                                          "unseen_changes",
+                                          "nested_worktree",
+                                          "nested_repository",
+                                          "in_use",
+                                          "git_refused",
+                                          "changes_unreadable",
+                                          "index_unreadable",
+                                          "server_missing",
+                                          "unconfirmed",
+                                          "check_failed",
+                                          "in_use_elsewhere",
+                                          "own_window_open",
+                                          "has_commits",
+                                          "has_pull_request",
+                                          "conversation_at_work",
+                                          "partly_removed",
+                                          "moved_aside",
+                                          "loose_commits"
+                                        ]
+                                      },
+                                      "detail": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "state",
+                                      "code",
+                                      "detail"
+                                    ]
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -16908,7 +17135,8 @@
                           "endedAt",
                           "issue",
                           "unattendedAuthor",
-                          "rerunOf"
+                          "rerunOf",
+                          "worktree"
                         ]
                       }
                     },
@@ -16917,11 +17145,15 @@
                         "number",
                         "null"
                       ]
+                    },
+                    "worktreesLeft": {
+                      "type": "number"
                     }
                   },
                   "required": [
                     "fires",
-                    "nextBefore"
+                    "nextBefore",
+                    "worktreesLeft"
                   ]
                 }
               }
@@ -85052,6 +85284,75 @@
                             "number",
                             "null"
                           ]
+                        },
+                        "worktree": {
+                          "anyOf": [
+                            {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "state": {
+                                      "type": "string",
+                                      "const": "removed"
+                                    }
+                                  },
+                                  "required": [
+                                    "state"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "state": {
+                                      "type": "string",
+                                      "const": "kept"
+                                    },
+                                    "code": {
+                                      "type": "string",
+                                      "enum": [
+                                        "not_on_branch",
+                                        "uncommitted_changes",
+                                        "ignored_files",
+                                        "unseen_changes",
+                                        "nested_worktree",
+                                        "nested_repository",
+                                        "in_use",
+                                        "git_refused",
+                                        "changes_unreadable",
+                                        "index_unreadable",
+                                        "server_missing",
+                                        "unconfirmed",
+                                        "check_failed",
+                                        "in_use_elsewhere",
+                                        "own_window_open",
+                                        "has_commits",
+                                        "has_pull_request",
+                                        "conversation_at_work",
+                                        "partly_removed",
+                                        "moved_aside",
+                                        "loose_commits"
+                                      ]
+                                    },
+                                    "detail": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "state",
+                                    "code",
+                                    "detail"
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -85071,7 +85372,8 @@
                         "endedAt",
                         "issue",
                         "unattendedAuthor",
-                        "rerunOf"
+                        "rerunOf",
+                        "worktree"
                       ]
                     }
                   },
@@ -85461,6 +85763,75 @@
                             "number",
                             "null"
                           ]
+                        },
+                        "worktree": {
+                          "anyOf": [
+                            {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "state": {
+                                      "type": "string",
+                                      "const": "removed"
+                                    }
+                                  },
+                                  "required": [
+                                    "state"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "state": {
+                                      "type": "string",
+                                      "const": "kept"
+                                    },
+                                    "code": {
+                                      "type": "string",
+                                      "enum": [
+                                        "not_on_branch",
+                                        "uncommitted_changes",
+                                        "ignored_files",
+                                        "unseen_changes",
+                                        "nested_worktree",
+                                        "nested_repository",
+                                        "in_use",
+                                        "git_refused",
+                                        "changes_unreadable",
+                                        "index_unreadable",
+                                        "server_missing",
+                                        "unconfirmed",
+                                        "check_failed",
+                                        "in_use_elsewhere",
+                                        "own_window_open",
+                                        "has_commits",
+                                        "has_pull_request",
+                                        "conversation_at_work",
+                                        "partly_removed",
+                                        "moved_aside",
+                                        "loose_commits"
+                                      ]
+                                    },
+                                    "detail": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "state",
+                                    "code",
+                                    "detail"
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -85480,7 +85851,8 @@
                         "endedAt",
                         "issue",
                         "unattendedAuthor",
-                        "rerunOf"
+                        "rerunOf",
+                        "worktree"
                       ]
                     }
                   },
@@ -87841,6 +88213,75 @@
                             "number",
                             "null"
                           ]
+                        },
+                        "worktree": {
+                          "anyOf": [
+                            {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "state": {
+                                      "type": "string",
+                                      "const": "removed"
+                                    }
+                                  },
+                                  "required": [
+                                    "state"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "state": {
+                                      "type": "string",
+                                      "const": "kept"
+                                    },
+                                    "code": {
+                                      "type": "string",
+                                      "enum": [
+                                        "not_on_branch",
+                                        "uncommitted_changes",
+                                        "ignored_files",
+                                        "unseen_changes",
+                                        "nested_worktree",
+                                        "nested_repository",
+                                        "in_use",
+                                        "git_refused",
+                                        "changes_unreadable",
+                                        "index_unreadable",
+                                        "server_missing",
+                                        "unconfirmed",
+                                        "check_failed",
+                                        "in_use_elsewhere",
+                                        "own_window_open",
+                                        "has_commits",
+                                        "has_pull_request",
+                                        "conversation_at_work",
+                                        "partly_removed",
+                                        "moved_aside",
+                                        "loose_commits"
+                                      ]
+                                    },
+                                    "detail": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "state",
+                                    "code",
+                                    "detail"
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -87860,7 +88301,8 @@
                         "endedAt",
                         "issue",
                         "unattendedAuthor",
-                        "rerunOf"
+                        "rerunOf",
+                        "worktree"
                       ]
                     }
                   },
@@ -89295,6 +89737,75 @@
                             "number",
                             "null"
                           ]
+                        },
+                        "worktree": {
+                          "anyOf": [
+                            {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "state": {
+                                      "type": "string",
+                                      "const": "removed"
+                                    }
+                                  },
+                                  "required": [
+                                    "state"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "state": {
+                                      "type": "string",
+                                      "const": "kept"
+                                    },
+                                    "code": {
+                                      "type": "string",
+                                      "enum": [
+                                        "not_on_branch",
+                                        "uncommitted_changes",
+                                        "ignored_files",
+                                        "unseen_changes",
+                                        "nested_worktree",
+                                        "nested_repository",
+                                        "in_use",
+                                        "git_refused",
+                                        "changes_unreadable",
+                                        "index_unreadable",
+                                        "server_missing",
+                                        "unconfirmed",
+                                        "check_failed",
+                                        "in_use_elsewhere",
+                                        "own_window_open",
+                                        "has_commits",
+                                        "has_pull_request",
+                                        "conversation_at_work",
+                                        "partly_removed",
+                                        "moved_aside",
+                                        "loose_commits"
+                                      ]
+                                    },
+                                    "detail": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "state",
+                                    "code",
+                                    "detail"
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -89314,7 +89825,8 @@
                         "endedAt",
                         "issue",
                         "unattendedAuthor",
-                        "rerunOf"
+                        "rerunOf",
+                        "worktree"
                       ]
                     }
                   },
@@ -90832,6 +91344,75 @@
                             "number",
                             "null"
                           ]
+                        },
+                        "worktree": {
+                          "anyOf": [
+                            {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "state": {
+                                      "type": "string",
+                                      "const": "removed"
+                                    }
+                                  },
+                                  "required": [
+                                    "state"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "state": {
+                                      "type": "string",
+                                      "const": "kept"
+                                    },
+                                    "code": {
+                                      "type": "string",
+                                      "enum": [
+                                        "not_on_branch",
+                                        "uncommitted_changes",
+                                        "ignored_files",
+                                        "unseen_changes",
+                                        "nested_worktree",
+                                        "nested_repository",
+                                        "in_use",
+                                        "git_refused",
+                                        "changes_unreadable",
+                                        "index_unreadable",
+                                        "server_missing",
+                                        "unconfirmed",
+                                        "check_failed",
+                                        "in_use_elsewhere",
+                                        "own_window_open",
+                                        "has_commits",
+                                        "has_pull_request",
+                                        "conversation_at_work",
+                                        "partly_removed",
+                                        "moved_aside",
+                                        "loose_commits"
+                                      ]
+                                    },
+                                    "detail": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "state",
+                                    "code",
+                                    "detail"
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -90851,7 +91432,8 @@
                         "endedAt",
                         "issue",
                         "unattendedAuthor",
-                        "rerunOf"
+                        "rerunOf",
+                        "worktree"
                       ]
                     }
                   },
@@ -117178,7 +117760,13 @@
                               "unconfirmed",
                               "check_failed",
                               "in_use_elsewhere",
-                              "own_window_open"
+                              "own_window_open",
+                              "has_commits",
+                              "has_pull_request",
+                              "conversation_at_work",
+                              "partly_removed",
+                              "moved_aside",
+                              "loose_commits"
                             ]
                           },
                           "detail": {

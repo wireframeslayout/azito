@@ -1641,7 +1641,13 @@
       "unconfirmed": "Kept: it was never confirmed as this task's worktree.",
       "check_failed": "Kept: the check failed: {{detail}}",
       "in_use_elsewhere": "Kept because it is used elsewhere ({{detail}}).",
-      "own_window_open": "The window “{{detail}}” of this task is open. Close it, then delete."
+      "own_window_open": "The window “{{detail}}” of this task is open. Close it, then delete.",
+      "has_commits": "Kept because its branch holds commits ({{detail}}).",
+      "has_pull_request": "Kept because a pull request is on record ({{detail}}).",
+      "conversation_at_work": "Kept because a conversation is at work.",
+      "partly_removed": "It is only partly removed. Look at what is left, delete the folder by hand, then run git worktree prune in the repository ({{detail}}).",
+      "moved_aside": "Kept because the folder could not be renamed back. Close what has it open, then give it its name again ({{detail}}).",
+      "loose_commits": "Kept because it holds commits that are on no branch ({{detail}}). Give them a branch if you want them, otherwise delete it with git worktree remove."
     },
     "problem": {
       "thread_archived": "The thread is archived. Restore it first.",
@@ -1717,7 +1723,8 @@
       "item_choice_required": "Choose what to do with the earlier work.",
       "item_previous_worktree": "It has an earlier worktree. Go on in it, or remove it.",
       "item_choice_invalid": "That choice is not possible now.",
-      "repository_not_registered": "Not an issue of this project's repositories."
+      "repository_not_registered": "Not an issue of this project's repositories.",
+      "folder_being_removed": "The working folder is being removed. Wait a moment and start again."
     },
     "level": {
       "beside": "Side by side",

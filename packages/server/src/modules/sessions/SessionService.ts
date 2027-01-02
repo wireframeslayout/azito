@@ -259,7 +259,8 @@ export class SessionService {
   private async releaseConversation(id: number, keepConversationWork: boolean): Promise<void> {
     if (!this.hasToHalt(id) || !this.deps.runners.get(id)) return;
     await this.deps.delivery.exclusive(id, async () => {
-      if (this.isBusy(id)) return;
+      // Looked at again: another release may have ended it while this one waited.
+      if (!this.deps.runners.get(id) || this.isBusy(id)) return;
       if (keepConversationWork) {
         const work = this.deps.runners.work(id);
         if (hasSchedules(work) || this.deps.requests.list(id).some((request) => request.state === 'open')) return;

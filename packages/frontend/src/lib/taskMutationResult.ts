@@ -19,6 +19,8 @@ export type TaskMutationFailure =
   | { kind: 'worktree_unverifiable'; worktree: KeptWorktreeView }
   /** The window of a stopped start was not seen to close: nothing was deleted. */
   | { kind: 'start_not_stopped'; window: UnclosedWindowView }
+  /** The deletion of an automation's thread waits for a working folder being cleared away. */
+  | { kind: 'cleanup_running' }
   | { kind: 'error'; message: string };
 
 /** One line per conversation: its number, name and what it is doing. */
@@ -45,6 +47,7 @@ export function taskMutationFailure(status: number, body: unknown): TaskMutation
   if (code === 'conversations_active' && conversations) return { kind: 'conversations_active', conversations };
   if (code === 'worktree_has_changes' && worktree) return { kind: 'worktree_kept', worktree };
   if (code === 'worktree_unverifiable' && worktree) return { kind: 'worktree_unverifiable', worktree };
+  if (code === 'worktree_cleanup_running') return { kind: 'cleanup_running' };
   if (code === 'conversations_left') return { kind: 'conversations_left', message: errorMessageOf(body) ?? `HTTP ${status}` };
   return { kind: 'error', message: errorMessageOf(body) ?? `HTTP ${status}` };
 }

@@ -71,6 +71,10 @@ export class FakeStepRuntime implements StepRuntime {
     await this.onRelease(stepRowId);
   }
 
+  async letGoAtRest(): Promise<boolean> {
+    return true;
+  }
+
   async releaseAfterStep(stepRowId: number): Promise<void> {
     this.releasedAfterStep.push(stepRowId);
     await this.onRelease(stepRowId);

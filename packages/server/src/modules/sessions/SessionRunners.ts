@@ -489,10 +489,20 @@ export class SessionRunners {
 
   /** The machine and folder of a conversation, as far as they are accepted now. */
   async locate(session: Session, locations: Pick<StartLocationPolicy, 'resolve'> = this.deps.locations): Promise<StartLocation> {
-    const location = await locations.resolve(session.projectId, session.serverName, session.cwd);
+    const location = await locations.resolve(session.projectId, session.serverName, session.cwd).catch(async (err: unknown) => {
+      // A conversation's folder that is gone (a run's worktree that was cleared away) is said as that.
+      if (err instanceof SessionError && err.code === 'outside_project' && await this.isFolderGone(session)) {
+        throw new SessionError(409, 'folder_removed', 'The working folder of this conversation has been removed: start a new conversation');
+      }
+      throw err;
+    });
     assertTrusted(this.deps.sessions, session.projectId, location.server.name, location.root);
     if (location.cwd !== session.cwd) throw new SessionError(409, 'folder_moved', 'The folder of this conversation now resolves to another place');
     return location;
+  }
+
+  private async isFolderGone({ projectId, serverName, cwd }: Session): Promise<boolean> {
+    return await this.deps.locations.registered(projectId, serverName).transport.files().stat(cwd) === null;
   }
 
   /** What is checked before a runner is started. Asked before a message is accepted, so that a refusal is an answer. */

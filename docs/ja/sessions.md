@@ -248,7 +248,7 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 | `POST /api/threads/:id/workflow-runs` | 見せた `fingerprint` と `requestId`（UUID）を付けて始める。中身が変わっていたら 409 `workflow_changed` と新しい preview。同じ `requestId` の送り直しは、始まっている実行を返す |
 | `POST /api/threads/:id/workflow-runs/withdraw` | 返事の無かった開始を取り下げる（`{ requestId }`）。始まっていれば `{ run }`、まだなら `{ run: null }` で、あとから届いた開始は 409 `start_withdrawn`。開始の途中なら終わるのを待つ。覚えるのはメモリの中で 1 時間（ハブが止まれば、届いていない要求も切れる） |
 | `GET /api/threads/:id/workflow-runs/:runId` | 実行の各ステップの状態（待ち・動いている・確認待ち・済み・失敗・とばした・止めた・動かなかった）、何回目か、頼んだ相手と会話、確認の項目。追加の引数やリポジトリの情報は入らない |
-| `POST /api/threads/:id/workflow-runs/:runId/stop` | 実行と、そのステップの会話を止める。作業ツリーと枝は残る。終わっている実行は `ok` |
+| `POST /api/threads/:id/workflow-runs/:runId/stop` | 実行と、そのステップの会話を止める。止まったと確かめた会話で、何もしていないもののプロセスは終わらせる（記録は残り、次に発言すると起き直す）。作業ツリーと枝は残る。終わっている実行は `ok` |
 
 - 人が、見せられた中身を選んで始めるので、これが実行の承認になる（承認待ちは無い）。依頼文は本文の `request` だけで、スレッドの題や参照先の本文を依頼文にはしない。
 - スレッドが外の人の書いた文から出来たもの（`untrusted`）のときは、preview の `externalText` にその題と説明の全部が入り、指紋にも含まれる。サーバーの入力の決まりが `deny` のときは始められない。

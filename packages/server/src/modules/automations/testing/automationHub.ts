@@ -52,7 +52,7 @@ export async function buildAutomationHub(world: FireWorld): Promise<AutomationHu
   const preview = new AutomationPreview({ ...sources, baseline });
   const parts = fireParts(world, preview);
   const service = new AutomationService({
-    repo, fires: parts.fires, runner: parts.runner, threads, gate, projectRepo, workflowLoader, gitProvider, auditLog,
+    repo, fires: parts.fires, runner: parts.runner, cleanup: parts.cleanup, threads, gate, projectRepo, workflowLoader, gitProvider, auditLog,
     notificationBus: { emit: (event) => { world.events.push(event); } }, preview, issues: parts.issues, baseline, now: () => world.now,
   });
   const trial = new AutomationTrial({ ...sources, fires: parts.fires, runner: parts.runner, reader: world.provider, gate, now: () => world.now });
