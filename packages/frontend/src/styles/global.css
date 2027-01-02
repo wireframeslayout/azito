@@ -337,6 +337,8 @@
 /* The chosen one of a row of tabs: a line under it, which takes no room either. */
 .underline-tab[aria-selected="true"], .underline-tab.is-active { box-shadow: inset 0 -2px 0 var(--tab-underline); color: var(--text); }
 .segmented-toggle-btn.underline-tab { min-height: var(--control-size); background: none; }
+/* The row of sections scrolls: a ring outside the button would be cut off at its lower edge. */
+.segmented-toggle-btn.underline-tab:focus-visible { outline-offset: -2px; }
 /* A finger leaves its hover behind, which would read as a filled face on the chosen one. */
 @media (hover: hover) { .segmented-toggle-btn.underline-tab:hover:not(:disabled) { background: var(--bg-hover); } }
 @media (max-width: 768px) { .segmented-toggle-btn.underline-tab { min-height: var(--touch-target); } }
