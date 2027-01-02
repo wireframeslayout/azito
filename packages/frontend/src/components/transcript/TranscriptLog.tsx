@@ -30,12 +30,16 @@ export const NO_OLDER_ENTRIES: OlderEntries = {
 const NO_PROVISIONAL: readonly ProvisionalMessage[] = [];
 
 interface TranscriptAnchor {
-  uuid: string;
-  blockIndex: number;
-  top: number;
+  candidates: TranscriptAnchorCandidate[];
   immediate: boolean;
   previousScrollHeight: number;
   previousScrollTop: number;
+}
+
+interface TranscriptAnchorCandidate {
+  uuid: string;
+  blockIndex: number;
+  top: number;
 }
 
 function transcriptEntryElement(container: HTMLElement, uuid: string, blockIndex: number): HTMLElement | null {
@@ -43,22 +47,33 @@ function transcriptEntryElement(container: HTMLElement, uuid: string, blockIndex
     .find((element) => element.dataset.transcriptEntry === uuid && Number(element.dataset.transcriptBlockIndex) === blockIndex) ?? null;
 }
 
-function findVisibleTranscriptAnchor(container: HTMLElement): { uuid: string; blockIndex: number; top: number } | null {
+function visibleTranscriptAnchor(container: HTMLElement, row: HTMLElement): TranscriptAnchorCandidate | null {
+  if (!container.contains(row) || row.getClientRects().length === 0 || row.closest('details:not([open])')) return null;
   const bounds = container.getBoundingClientRect();
-  const xs = [0.25, 0.5, 0.75].map((part) => bounds.left + bounds.width * part);
-  let first: { uuid: string; blockIndex: number; top: number } | null = null;
-  for (let y = bounds.top + 2; y < bounds.bottom - 2; y += 8) {
-    for (const x of xs) {
-      const hit = document.elementsFromPoint(x, y).find((element) => container.contains(element));
-      const row = hit?.closest<HTMLElement>('[data-transcript-entry][data-transcript-block-index]');
-      if (!row || !container.contains(row)) continue;
-      const rect = row.getBoundingClientRect();
-      if (rect.height <= 0 || rect.bottom <= bounds.top || rect.top >= bounds.bottom) continue;
-      if (!first || rect.top < first.top) first = { uuid: row.dataset.transcriptEntry!, blockIndex: Number(row.dataset.transcriptBlockIndex), top: rect.top };
-    }
-    if (first && first.top <= y) break;
+  const rect = row.getBoundingClientRect();
+  if (rect.height <= 0 || rect.bottom <= bounds.top || rect.top >= bounds.bottom) return null;
+  const uuid = row.dataset.transcriptEntry;
+  const blockIndex = Number(row.dataset.transcriptBlockIndex);
+  return uuid && Number.isInteger(blockIndex) ? { uuid, blockIndex, top: rect.top } : null;
+}
+
+function findVisibleTranscriptAnchors(container: HTMLElement): TranscriptAnchorCandidate[] {
+  return [...container.querySelectorAll<HTMLElement>('[data-transcript-entry][data-transcript-block-index]')]
+    .flatMap((row) => {
+      const candidate = visibleTranscriptAnchor(container, row);
+      return candidate ? [candidate] : [];
+    })
+    .sort((a, b) => a.top - b.top || a.blockIndex - b.blockIndex);
+}
+
+function firstVisibleTranscriptAnchor(container: HTMLElement, candidates: TranscriptAnchorCandidate[]): TranscriptAnchorCandidate | null {
+  for (const candidate of candidates) {
+    const row = transcriptEntryElement(container, candidate.uuid, candidate.blockIndex);
+    if (!row || row.getClientRects().length === 0 || row.closest('details:not([open])')) continue;
+    const rect = row.getBoundingClientRect();
+    if (rect.height > 0) return { ...candidate, top: candidate.top };
   }
-  return first;
+  return null;
 }
 
 /** A forked conversation: the line that says where it was forked from, and what it took over, folded above that line. */
@@ -163,6 +178,7 @@ export default function TranscriptLog({
   const lastScrollTopRef = useRef(0);
   const pendingAnchorRef = useRef<TranscriptAnchor | null>(null);
   const anchorObserverRef = useRef<ResizeObserver | null>(null);
+  const anchorMutationObserverRef = useRef<MutationObserver | null>(null);
   const anchorStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const anchorMaxTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const anchorCompensationTopRef = useRef<number | null>(null);
@@ -177,19 +193,13 @@ export default function TranscriptLog({
   const olderRef = useRef(paging);
   olderRef.current = paging;
 
-  const scrollToBottom = useCallback((behavior: ScrollBehavior) => {
-    const el = containerRef.current;
-    if (!el) return;
-    el.scrollTo({ top: el.scrollHeight, behavior });
-    nearBottomRef.current = true;
-    setNewCount(0);
-  }, []);
-
   const stopAnchorTracking = useCallback(() => {
     if (anchorContainerRef.current) anchorContainerRef.current.style.overflowAnchor = '';
     anchorContainerRef.current = null;
     anchorObserverRef.current?.disconnect();
     anchorObserverRef.current = null;
+    anchorMutationObserverRef.current?.disconnect();
+    anchorMutationObserverRef.current = null;
     if (anchorStopTimerRef.current !== null) clearTimeout(anchorStopTimerRef.current);
     if (anchorMaxTimerRef.current !== null) clearTimeout(anchorMaxTimerRef.current);
     anchorStopTimerRef.current = null;
@@ -197,6 +207,51 @@ export default function TranscriptLog({
     anchorCompensationTopRef.current = null;
     pendingAnchorRef.current = null;
   }, []);
+
+  const observeAnchorMutations = useCallback((content: HTMLElement) => {
+    if (anchorMutationObserverRef.current) return;
+    anchorMutationObserverRef.current = new MutationObserver(() => {
+      if (nearBottomRef.current) {
+        stopAnchorTracking();
+        return;
+      }
+      if (anchorStopTimerRef.current !== null) clearTimeout(anchorStopTimerRef.current);
+      anchorStopTimerRef.current = setTimeout(stopAnchorTracking, 1000);
+      requestAnimationFrame(() => {
+        const current = pendingAnchorRef.current;
+        const scrollContainer = containerRef.current;
+        if (!current || !scrollContainer || nearBottomRef.current) return;
+        const candidate = firstVisibleTranscriptAnchor(scrollContainer, current.candidates);
+        if (candidate) {
+          const currentRow = transcriptEntryElement(scrollContainer, candidate.uuid, candidate.blockIndex);
+          const movement = currentRow ? currentRow.getBoundingClientRect().top - candidate.top : 0;
+          if (Math.abs(movement) > 0.5) {
+            scrollContainer.scrollTop += movement;
+            anchorCompensationTopRef.current = scrollContainer.scrollTop;
+          }
+        } else {
+          scrollContainer.scrollTop = current.previousScrollTop + (scrollContainer.scrollHeight - current.previousScrollHeight);
+          anchorCompensationTopRef.current = scrollContainer.scrollTop;
+        }
+        pendingAnchorRef.current = {
+          ...current,
+          candidates: candidate ? [candidate, ...current.candidates.filter((item) => item.uuid !== candidate.uuid || item.blockIndex !== candidate.blockIndex)] : [],
+          previousScrollHeight: scrollContainer.scrollHeight,
+          previousScrollTop: scrollContainer.scrollTop,
+        };
+      });
+    });
+    anchorMutationObserverRef.current.observe(content, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
+  }, [stopAnchorTracking]);
+
+  const scrollToBottom = useCallback((behavior: ScrollBehavior) => {
+    const el = containerRef.current;
+    if (!el) return;
+    stopAnchorTracking();
+    el.scrollTo({ top: el.scrollHeight, behavior });
+    nearBottomRef.current = true;
+    setNewCount(0);
+  }, [stopAnchorTracking]);
 
   useImperativeHandle(ref, () => ({
     scrollToBottom,
@@ -211,15 +266,13 @@ export default function TranscriptLog({
     keepPlace: () => {
       const container = containerRef.current;
       if (!container) return;
+      stopAnchorTracking();
       anchorContainerRef.current = container;
       container.style.overflowAnchor = 'none';
-      if (anchorMaxTimerRef.current !== null) clearTimeout(anchorMaxTimerRef.current);
       anchorMaxTimerRef.current = setTimeout(stopAnchorTracking, 5000);
-      const visible = findVisibleTranscriptAnchor(container);
+      if (contentRef.current) observeAnchorMutations(contentRef.current);
       pendingAnchorRef.current = {
-        uuid: visible?.uuid ?? '',
-        blockIndex: visible?.blockIndex ?? -1,
-        top: visible?.top ?? 0,
+        candidates: findVisibleTranscriptAnchors(container),
         immediate: true,
         previousScrollHeight: container.scrollHeight,
         previousScrollTop: container.scrollTop,
@@ -229,27 +282,37 @@ export default function TranscriptLog({
       if (nearBottomRef.current) requestAnimationFrame(() => scrollToBottom('smooth'));
       else setNewCount((c) => c + count);
     },
-  }), [scrollToBottom, stopAnchorTracking]);
+  }), [observeAnchorMutations, scrollToBottom, stopAnchorTracking]);
 
   const handleScroll = useCallback(() => {
     const el = containerRef.current;
     if (!el) return;
     nearBottomRef.current = nextNearBottom(nearBottomRef.current, lastScrollTopRef.current, el);
     lastScrollTopRef.current = el.scrollTop;
+    if (nearBottomRef.current) {
+      stopAnchorTracking();
+      setNewCount(0);
+      return;
+    }
     const anchor = pendingAnchorRef.current;
     const compensationTop = anchorCompensationTopRef.current;
     if (compensationTop !== null && el.scrollTop === compensationTop) {
       anchorCompensationTopRef.current = null;
     } else if (anchor) {
       anchorCompensationTopRef.current = null;
-      const visible = findVisibleTranscriptAnchor(el);
-      if (visible) {
+      const candidates = findVisibleTranscriptAnchors(el);
+      if (candidates.length > 0) {
         pendingAnchorRef.current = {
           ...anchor,
-          ...visible,
+          candidates,
           immediate: anchor.immediate,
-          ...(anchor.immediate ? { previousScrollHeight: el.scrollHeight, previousScrollTop: el.scrollTop } : {}),
+          previousScrollHeight: el.scrollHeight,
+          previousScrollTop: el.scrollTop,
         };
+        for (const candidate of candidates) {
+          const row = transcriptEntryElement(el, candidate.uuid, candidate.blockIndex);
+          if (row) anchorObserverRef.current?.observe(row);
+        }
       } else if (anchor.immediate) {
         pendingAnchorRef.current = { ...anchor, previousScrollHeight: el.scrollHeight, previousScrollTop: el.scrollTop };
       } else {
@@ -297,11 +360,16 @@ export default function TranscriptLog({
   useLayoutEffect(() => {
     const anchor = pendingAnchorRef.current;
     if (!anchor?.immediate) return;
+    if (nearBottomRef.current) {
+      stopAnchorTracking();
+      return;
+    }
     const container = containerRef.current;
     if (!container) return;
-    const row = anchor.uuid ? transcriptEntryElement(container, anchor.uuid, anchor.blockIndex) : null;
-    if (row) {
-      const delta = row.getBoundingClientRect().top - anchor.top;
+    const candidate = firstVisibleTranscriptAnchor(container, anchor.candidates);
+    if (candidate) {
+      const row = transcriptEntryElement(container, candidate.uuid, candidate.blockIndex);
+      const delta = row ? row.getBoundingClientRect().top - candidate.top : 0;
       if (Math.abs(delta) > 0.5) {
         container.scrollTop += delta;
         anchorCompensationTopRef.current = container.scrollTop;
@@ -310,33 +378,54 @@ export default function TranscriptLog({
       container.scrollTop = anchor.previousScrollTop + (container.scrollHeight - anchor.previousScrollHeight);
       anchorCompensationTopRef.current = container.scrollTop;
     }
-    pendingAnchorRef.current = { ...anchor, immediate: false };
+    pendingAnchorRef.current = {
+      ...anchor,
+      candidates: candidate ? [candidate, ...anchor.candidates.filter((item) => item.uuid !== candidate.uuid || item.blockIndex !== candidate.blockIndex)] : [],
+      immediate: false,
+    };
     const content = contentRef.current;
     if (!content) return;
+    observeAnchorMutations(content);
     if (!anchorObserverRef.current) {
       anchorObserverRef.current = new ResizeObserver(() => {
         const current = pendingAnchorRef.current;
         const scrollContainer = containerRef.current;
         if (!current || !scrollContainer) return;
-        if (anchorStopTimerRef.current !== null) clearTimeout(anchorStopTimerRef.current);
-        anchorStopTimerRef.current = setTimeout(stopAnchorTracking, 1000);
-        const currentRow = transcriptEntryElement(scrollContainer, current.uuid, current.blockIndex);
-        if (!currentRow) {
+        if (nearBottomRef.current) {
           stopAnchorTracking();
           return;
         }
-        const movement = currentRow.getBoundingClientRect().top - current.top;
-        if (Math.abs(movement) > 0.5) {
-          scrollContainer.scrollTop += movement;
+        if (anchorStopTimerRef.current !== null) clearTimeout(anchorStopTimerRef.current);
+        anchorStopTimerRef.current = setTimeout(stopAnchorTracking, 1000);
+        const candidate = firstVisibleTranscriptAnchor(scrollContainer, current.candidates);
+        if (candidate) {
+          const currentRow = transcriptEntryElement(scrollContainer, candidate.uuid, candidate.blockIndex);
+          const movement = currentRow ? currentRow.getBoundingClientRect().top - candidate.top : 0;
+          if (Math.abs(movement) > 0.5) {
+            scrollContainer.scrollTop += movement;
+            anchorCompensationTopRef.current = scrollContainer.scrollTop;
+          }
+        } else {
+          scrollContainer.scrollTop = current.previousScrollTop + (scrollContainer.scrollHeight - current.previousScrollHeight);
           anchorCompensationTopRef.current = scrollContainer.scrollTop;
         }
+        pendingAnchorRef.current = {
+          ...current,
+          candidates: candidate ? [candidate, ...current.candidates.filter((item) => item.uuid !== candidate.uuid || item.blockIndex !== candidate.blockIndex)] : [],
+          previousScrollHeight: scrollContainer.scrollHeight,
+          previousScrollTop: scrollContainer.scrollTop,
+        };
       });
       anchorObserverRef.current.observe(content);
-      anchorMaxTimerRef.current = setTimeout(stopAnchorTracking, 5000);
+      anchorObserverRef.current.observe(container);
+    }
+    for (const tracked of anchor.candidates) {
+      const row = transcriptEntryElement(container, tracked.uuid, tracked.blockIndex);
+      if (row) anchorObserverRef.current.observe(row);
     }
     if (anchorStopTimerRef.current !== null) clearTimeout(anchorStopTimerRef.current);
     anchorStopTimerRef.current = setTimeout(stopAnchorTracking, 1000);
-  }, [entries, inherited]);
+  }, [entries, inherited, observeAnchorMutations, stopAnchorTracking]);
 
   useEffect(() => stopAnchorTracking, [stopAnchorTracking]);
 

@@ -2,7 +2,7 @@
 // 以前は rAF の1回きりスクロール + content-visibility の仮高さ（200px）のせいで、実高さ確定前に
 // スクロールが空振りして途中で止まっていた。
 
-import { test, expect } from '../fixtures/test';
+import { test, expect, type Harness } from '../fixtures/test';
 import type { Locator, Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { createTranscriptFixture } from '../fixtures/transcript';
@@ -159,6 +159,123 @@ async function verifyOlderPageAnchor(app: Page, harness: Harness, width: number,
 
 }
 
+async function verifyToolBoundaryAnchor(app: Page, harness: Harness, width: number): Promise<void> {
+  const projectId = await harness.createProject(`e2e-chat-scroll-tool-boundary-${width}`);
+  await harness.api(`/projects/${projectId}/servers/local`, { method: 'PUT', body: JSON.stringify({ working_directory: harness.rootDir }) });
+  await harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId, serverName: 'local', path: harness.rootDir }) });
+  const chat = await harness.api<{ id: number }>('/sessions', { method: 'POST', body: JSON.stringify({ projectId, serverName: 'local', cwd: harness.rootDir }) });
+  const timestamp = new Date('2025-01-01T00:00:00.000Z').toISOString();
+  const tool = (uuid: string) => ({
+    uuid, type: 'tool', timestamp,
+    blocks: [{ kind: 'tool_use', name: 'Bash', input: 'echo boundary', truncated: false }],
+  });
+  const target = { uuid: 'tool-boundary-target', type: 'assistant', timestamp, blocks: [{ kind: 'text', text: 'Visible row after the tool run' }] };
+  const entries = [tool('tool-boundary-current'), target, ...Array.from({ length: 30 }, (_, index) => ({
+    uuid: `tool-boundary-following-${index}`, type: index % 2 === 0 ? 'user' : 'assistant', timestamp,
+    blocks: [{ kind: 'text', text: `following row ${index}` }],
+  }))];
+  let releaseOlder!: () => void;
+  let olderStarted!: () => void;
+  const olderGate = new Promise<void>((resolve) => { releaseOlder = resolve; });
+  const olderRequest = new Promise<void>((resolve) => { olderStarted = resolve; });
+  await app.route(new RegExp(`/api/sessions/${chat.id}/transcript(?:\\?.*)?$`), async (route) => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.has('before')) {
+      olderStarted();
+      await olderGate;
+      await route.fulfill({ json: { entries: [tool('tool-boundary-older')], prevOffset: 0, hasOlder: false } });
+      return;
+    }
+    if (url.searchParams.has('offset')) {
+      await route.fulfill({ json: { entries: [], nextOffset: 100, startOffset: 20, hasOlder: true } });
+      return;
+    }
+    await route.fulfill({ json: { entries, nextOffset: 100, truncated: false, startOffset: 20, hasOlder: true } });
+  });
+
+  await app.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+  await app.goto(`${harness.baseUrl}/workspace/${projectId}?chat=${chat.id}`);
+  const log = app.getByRole('region', { name: '会話ログ' });
+  await expect(log).toBeVisible();
+  await expect(app.getByText('following row 29')).toBeVisible();
+  await log.hover();
+  await app.mouse.wheel(0, -20_000);
+  await olderRequest;
+  const targetRow = log.locator('[data-transcript-entry="tool-boundary-target"][data-transcript-block-index="0"]').first();
+  await expect(targetRow).toBeVisible();
+  const targetTop = await targetRow.evaluate((element) => element.getBoundingClientRect().top);
+  const olderResponse = app.waitForResponse((response) => response.url().includes('/transcript?') && new URL(response.url()).searchParams.has('before'));
+  releaseOlder();
+  await olderResponse;
+  await expect.poll(() => targetRow.evaluate((element, top) => Math.abs(element.getBoundingClientRect().top - top), targetTop), { timeout: 10_000 })
+    .toBeLessThanOrEqual(2);
+  const toolRun = log.locator('details.tool-run').first();
+  await expect(toolRun).toBeVisible();
+  await toolRun.locator('summary').click();
+  await expect.poll(() => targetRow.evaluate((element, top) => Math.abs(element.getBoundingClientRect().top - top), targetTop), { timeout: 2_000 })
+    .toBeLessThanOrEqual(2);
+}
+
+async function verifyLatestAfterPrepend(app: Page, harness: Harness, width: number, delayMs: number): Promise<void> {
+  const projectId = await harness.createProject(`e2e-chat-scroll-latest-${width}-${delayMs}`);
+  await harness.api(`/projects/${projectId}/servers/local`, { method: 'PUT', body: JSON.stringify({ working_directory: harness.rootDir }) });
+  await harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId, serverName: 'local', path: harness.rootDir }) });
+  const chat = await harness.api<{ id: number }>('/sessions', { method: 'POST', body: JSON.stringify({ projectId, serverName: 'local', cwd: harness.rootDir }) });
+  const timestamp = new Date('2025-01-01T00:00:00.000Z').toISOString();
+  const entries = Array.from({ length: 40 }, (_, turn) => [
+    { uuid: `latest-user-${turn}`, type: 'user', timestamp, blocks: [{ kind: 'text', text: `question ${turn}` }] },
+    { uuid: `latest-assistant-${turn}`, type: 'assistant', timestamp, blocks: [{ kind: 'text', text: `answer ${turn}\n${'content line\n'.repeat(12)}` }] },
+  ]).flat();
+  let releaseOlder!: () => void;
+  let startOlder!: () => void;
+  let releasePoll!: () => void;
+  let startPoll!: () => void;
+  const olderGate = new Promise<void>((resolve) => { releaseOlder = resolve; });
+  const pollGate = new Promise<void>((resolve) => { releasePoll = resolve; });
+  const olderStarted = new Promise<void>((resolve) => { startOlder = resolve; });
+  const pollStarted = new Promise<void>((resolve) => { startPoll = resolve; });
+  await app.route(new RegExp(`/api/sessions/${chat.id}/transcript(?:\\?.*)?$`), async (route) => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.has('before')) {
+      startOlder();
+      await olderGate;
+      await route.fulfill({ json: { entries: [{ uuid: 'latest-older', type: 'assistant', timestamp, blocks: [{ kind: 'text', text: 'older entry' }] }], prevOffset: 0, hasOlder: false } });
+      return;
+    }
+    if (url.searchParams.has('offset')) {
+      startPoll();
+      await pollGate;
+      await route.fulfill({ json: { entries: [{
+        uuid: 'latest-arrived', type: 'assistant', timestamp,
+        blocks: [{ kind: 'text', text: `e2e-arrived-after-jump\n${'late content line that changes the rendered height\n'.repeat(100)}` }],
+      }], nextOffset: 401, startOffset: 0, hasOlder: false } });
+      return;
+    }
+    await route.fulfill({ json: { entries, nextOffset: 400, truncated: false, startOffset: 80, hasOlder: true } });
+  });
+  await app.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+  await app.goto(`${harness.baseUrl}/workspace/${projectId}?chat=${chat.id}`);
+  const log = app.getByRole('region', { name: '会話ログ' });
+  await expect(log).toBeVisible();
+  await expect(app.getByText('question 39')).toBeVisible();
+  await pollStarted;
+  await log.hover();
+  await app.mouse.wheel(0, -20_000);
+  await olderStarted;
+  const olderResponse = app.waitForResponse((response) => response.url().includes('/transcript?') && new URL(response.url()).searchParams.has('before'));
+  releasePoll();
+  await expect(app.getByRole('button', { name: /新着/ })).toBeVisible();
+  releaseOlder();
+  await olderResponse;
+  await app.waitForTimeout(delayMs);
+  const previousHeight = await log.evaluate((element) => element.scrollHeight);
+  await app.getByRole('button', { name: /新着/ }).click();
+  await expect(app.getByText('e2e-arrived-after-jump')).toBeVisible();
+  await expect.poll(() => log.evaluate((element, before) => Math.abs(element.scrollHeight - before), previousHeight), { timeout: 1_000 }).toBeGreaterThan(50);
+  await expect.poll(() => log.evaluate((element) => element.scrollHeight - element.scrollTop - element.clientHeight), { timeout: 1_000 })
+    .toBeLessThan(80);
+}
+
 test('古い範囲を読む間、画面内の会話行は同じ位置に残る（1440px）', async ({ app, harness }) => {
   test.setTimeout(60_000);
   await verifyOlderPageAnchor(app, harness, 1440, false);
@@ -172,56 +289,71 @@ test.describe('390px touch', () => {
   });
 });
 
-async function measureLazyRowMovement(app: Page, width: number, mode: 'integration' | 'current' | 'fixed'): Promise<{ max: number; mean: number }> {
-  await app.setViewportSize({ width, height: 900 });
-  const rows = Array.from({ length: 200 }, (_, turn) => {
-    const content = turn % 3 === 0
-      ? `<p>Short reply ${turn}</p>`
+test('ツール行が折りたたまれたとき次の表示行を基準にする（1440px・390px）', async ({ app, harness }) => {
+  test.setTimeout(60_000);
+  await verifyToolBoundaryAnchor(app, harness, 1440);
+  await verifyToolBoundaryAnchor(app, harness, 390);
+});
+
+test('履歴読込後に最新へ戻り、新着の高さ変化後も末尾を保つ', async ({ app, harness }) => {
+  test.setTimeout(90_000);
+  for (const width of [1440, 390]) {
+    for (const delay of [200, 500]) await verifyLatestAfterPrepend(app, harness, width, delay);
+  }
+});
+
+async function measureTranscriptScreen(app: Page, harness: Harness, width: number, feeds: Map<number, unknown>): Promise<{ max: number; mean: number }> {
+  const projectId = await harness.createProject(`e2e-chat-scroll-lazy-${width}`);
+  await harness.api(`/projects/${projectId}/servers/local`, { method: 'PUT', body: JSON.stringify({ working_directory: harness.rootDir }) });
+  await harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId, serverName: 'local', path: harness.rootDir }) });
+  const chat = await harness.api<{ id: number }>('/sessions', { method: 'POST', body: JSON.stringify({ projectId, serverName: 'local', cwd: harness.rootDir }) });
+  const entries = Array.from({ length: 200 }, (_, turn) => {
+    const timestamp = new Date(Date.UTC(2025, 0, 1, 0, turn % 24)).toISOString();
+    const text = turn % 3 === 0
+      ? `Short answer ${turn}`
       : turn % 3 === 1
-        ? `<pre>${Array.from({ length: 18 }, (_, line) => `const value${line} = ${turn};`).join('<br>')}</pre>`
-        : `<table><tbody>${Array.from({ length: 10 }, (_, line) => `<tr><td>row ${line}</td><td>${turn}-${line}</td></tr>`).join('')}</tbody></table>`;
-    return `<section data-row="${turn}"><b>Round ${turn}</b>${content}</section>`;
-  }).join('');
-  await app.setContent(`<style>
-    * { box-sizing: border-box; } body { margin: 0; font: 16px/1.5 sans-serif; }
-    #log { height: 100vh; overflow-y: auto; }
-    section { content-visibility: auto; contain-intrinsic-size: auto 200px; padding: 12px; border-bottom: 1px solid #888; }
-    p { margin: 0; } pre { margin: 0; white-space: pre-wrap; } table { border-collapse: collapse; }
-    td { padding: 2px 12px 2px 0; }
-  </style><main id="log">${rows}</main>`);
-  const log = app.locator('#log');
-  if (mode === 'current') await log.evaluate((element: HTMLElement) => { element.style.overflowAnchor = 'none'; });
+        ? `Long answer ${turn}\n\n\`\`\`ts\n${Array.from({ length: 18 }, (_, line) => `const value${line} = ${turn};`).join('\n')}\n\`\`\``
+        : `Table answer ${turn}\n\n| item | value |\n| --- | --- |\n${Array.from({ length: 10 }, (_, line) => `| row ${line} | ${turn}-${line} |`).join('\n')}`;
+    return [
+      { uuid: `lazy-${turn}-user`, type: 'user', timestamp, blocks: [{ kind: 'text', text: `question ${turn}` }] },
+      { uuid: `lazy-${turn}-assistant`, type: 'assistant', timestamp, blocks: [{ kind: 'text', text }] },
+    ];
+  }).flat();
+  feeds.set(chat.id, { entries, nextOffset: 400, truncated: false, startOffset: 0, hasOlder: false });
+  await app.setViewportSize({ width, height: 900 });
+  await app.goto(`${harness.baseUrl}/workspace/${projectId}?chat=${chat.id}`);
+  const log = app.getByRole('region', { name: '会話ログ' });
+  await expect(log).toBeVisible();
+  await expect(app.getByText('question 199')).toBeVisible();
   await log.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+  await log.hover();
 
   const movements: number[] = [];
   for (let step = 0; step < 30; step += 1) {
-    await log.evaluate((element) => {
-      element.scrollTop = Math.max(0, element.scrollTop - 300);
-      element.dispatchEvent(new Event('scroll', { bubbles: true }));
-    });
-    const anchor = await log.evaluate((element) => {
-      const row = [...element.querySelectorAll<HTMLElement>('[data-row]')].find((candidate) => {
-        const rect = candidate.getBoundingClientRect();
-        return rect.bottom > 0 && rect.top < window.innerHeight;
-      });
-      if (!row) throw new Error('No visible row to measure');
-      return { index: row.dataset.row!, top: row.getBoundingClientRect().top };
-    });
+    await app.mouse.wheel(0, -300);
+    const anchor = await visibleAnchor(log);
+    const row = log.locator(`[data-transcript-entry="${anchor.uuid}"][data-transcript-block-index="${anchor.blockIndex}"]`).first();
     await app.waitForTimeout(500);
-    movements.push(Math.abs(await log.locator(`[data-row="${anchor.index}"]`).evaluate((element, top) => element.getBoundingClientRect().top - top, anchor.top)));
+    movements.push(Math.abs(await row.evaluate((element, top) => element.getBoundingClientRect().top - top, anchor.top)));
   }
   return { max: Math.max(...movements), mean: movements.reduce((sum, value) => sum + value, 0) / movements.length };
 }
 
-test('可変高さの200往復を上へ読む間の行移動量を3状態で計測する', async ({ app }) => {
+test('実際のTranscriptLogで200往復を上へ読む間の行移動量を測る', async ({ app, harness }) => {
   test.setTimeout(180_000);
-  const results: Record<string, { max: number; mean: number }> = {};
-  for (const width of [1440, 390]) {
-    for (const mode of ['integration', 'current', 'fixed'] as const) {
-      results[`${width}px/${mode}`] = await measureLazyRowMovement(app, width, mode);
-    }
-  }
+  const feeds = new Map<number, unknown>();
+  await app.route(/\/api\/sessions\/(\d+)\/transcript/, (route) => {
+    const url = new URL(route.request().url());
+    const sessionId = Number(url.pathname.split('/')[3]);
+    const feed = feeds.get(sessionId);
+    if (url.searchParams.has('offset')) return route.fulfill({ json: { entries: [], nextOffset: 400, startOffset: 0, hasOlder: false } });
+    return feed ? route.fulfill({ json: feed }) : route.continue();
+  });
+  const results: Record<string, { max: number; mean: number }> = {
+    '1440px': await measureTranscriptScreen(app, harness, 1440, feeds),
+    '390px': await measureTranscriptScreen(app, harness, 390, feeds),
+  };
   console.log(`lazy-scroll-row-movement-px ${JSON.stringify(results)}`);
-  expect(results['1440px/fixed'].max).toBeLessThanOrEqual(results['1440px/integration'].max + 0.5);
-  expect(results['390px/fixed'].max).toBeLessThanOrEqual(results['390px/integration'].max + 0.5);
+  expect(results['1440px'].max).toBeLessThanOrEqual(2);
+  expect(results['390px'].max).toBeLessThanOrEqual(2);
 });
