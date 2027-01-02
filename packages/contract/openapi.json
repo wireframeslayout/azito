@@ -63637,6 +63637,24 @@
                                           "items": {
                                             "type": "string"
                                           }
+                                        },
+                                        "folders": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "path": {
+                                                "type": "string"
+                                              },
+                                              "count": {
+                                                "type": "number"
+                                              }
+                                            },
+                                            "required": [
+                                              "path",
+                                              "count"
+                                            ]
+                                          }
                                         }
                                       },
                                       "required": [
@@ -63797,6 +63815,24 @@
                                               "items": {
                                                 "type": "string"
                                               }
+                                            },
+                                            "folders": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "path": {
+                                                    "type": "string"
+                                                  },
+                                                  "count": {
+                                                    "type": "number"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "path",
+                                                  "count"
+                                                ]
+                                              }
                                             }
                                           },
                                           "required": [
@@ -63815,6 +63851,24 @@
                                               "items": {
                                                 "type": "string"
                                               }
+                                            },
+                                            "folders": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "path": {
+                                                    "type": "string"
+                                                  },
+                                                  "count": {
+                                                    "type": "number"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "path",
+                                                  "count"
+                                                ]
+                                              }
                                             }
                                           },
                                           "required": [
@@ -63832,6 +63886,24 @@
                                               "type": "array",
                                               "items": {
                                                 "type": "string"
+                                              }
+                                            },
+                                            "folders": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "path": {
+                                                    "type": "string"
+                                                  },
+                                                  "count": {
+                                                    "type": "number"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "path",
+                                                  "count"
+                                                ]
                                               }
                                             },
                                             "branch": {
@@ -63898,6 +63970,32 @@
                                             },
                                             "approved": {
                                               "type": "boolean"
+                                            },
+                                            "since": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "head": {
+                                                      "type": "string"
+                                                    },
+                                                    "entries": {
+                                                      "type": "number"
+                                                    },
+                                                    "top": {
+                                                      "type": "string"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "head",
+                                                    "entries",
+                                                    "top"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
                                             }
                                           },
                                           "required": [
@@ -63919,6 +64017,24 @@
                                               "type": "array",
                                               "items": {
                                                 "type": "string"
+                                              }
+                                            },
+                                            "folders": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "path": {
+                                                    "type": "string"
+                                                  },
+                                                  "count": {
+                                                    "type": "number"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "path",
+                                                  "count"
+                                                ]
                                               }
                                             }
                                           },
@@ -71859,6 +71975,24 @@
                                                 "items": {
                                                   "type": "string"
                                                 }
+                                              },
+                                              "folders": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "path": {
+                                                      "type": "string"
+                                                    },
+                                                    "count": {
+                                                      "type": "number"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "path",
+                                                    "count"
+                                                  ]
+                                                }
                                               }
                                             },
                                             "required": [
@@ -71877,6 +72011,24 @@
                                                 "items": {
                                                   "type": "string"
                                                 }
+                                              },
+                                              "folders": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "path": {
+                                                      "type": "string"
+                                                    },
+                                                    "count": {
+                                                      "type": "number"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "path",
+                                                    "count"
+                                                  ]
+                                                }
                                               }
                                             },
                                             "required": [
@@ -71894,6 +72046,24 @@
                                                 "type": "array",
                                                 "items": {
                                                   "type": "string"
+                                                }
+                                              },
+                                              "folders": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "path": {
+                                                      "type": "string"
+                                                    },
+                                                    "count": {
+                                                      "type": "number"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "path",
+                                                    "count"
+                                                  ]
                                                 }
                                               },
                                               "branch": {
@@ -71960,6 +72130,32 @@
                                               },
                                               "approved": {
                                                 "type": "boolean"
+                                              },
+                                              "since": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "object",
+                                                    "properties": {
+                                                      "head": {
+                                                        "type": "string"
+                                                      },
+                                                      "entries": {
+                                                        "type": "number"
+                                                      },
+                                                      "top": {
+                                                        "type": "string"
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "head",
+                                                      "entries",
+                                                      "top"
+                                                    ]
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
                                               }
                                             },
                                             "required": [
@@ -71981,6 +72177,24 @@
                                                 "type": "array",
                                                 "items": {
                                                   "type": "string"
+                                                }
+                                              },
+                                              "folders": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "path": {
+                                                      "type": "string"
+                                                    },
+                                                    "count": {
+                                                      "type": "number"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "path",
+                                                    "count"
+                                                  ]
                                                 }
                                               }
                                             },
