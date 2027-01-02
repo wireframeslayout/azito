@@ -67,10 +67,10 @@ export class SqliteThreadRepository {
         if (!project) throw new ThreadError('project_not_found', `Project ${input.projectId} does not exist`);
       }
       const made = this.db
-        .prepare("INSERT INTO tasks (project_id, parent_id, title, description, source, source_ref, thread_origin, input_trust) VALUES (?, ?, ?, ?, ?, ?, 'thread', ?)")
+        .prepare("INSERT INTO tasks (project_id, parent_id, title, description, source, source_ref, thread_origin, input_trust, created_by_session_id) VALUES (?, ?, ?, ?, ?, ?, 'thread', ?, ?)")
         .run(
           input.projectId, parentId, input.title, input.description ?? null, input.issue?.source ?? 'local', input.issue?.url ?? null,
-          input.outside ? 'untrusted' : 'trusted',
+          input.outside ? 'untrusted' : 'trusted', input.createdBySessionId ?? null,
         );
       const thread = this.find(Number(made.lastInsertRowid));
       if (!thread) throw new Error('Inserted thread is missing');

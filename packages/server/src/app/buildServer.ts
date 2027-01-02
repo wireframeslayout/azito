@@ -35,6 +35,7 @@ import tasksRoutes from '../modules/tasks/routes';
 import { threadDeletion } from './threadDeletion';
 import { visibleEvent } from '../modules/tasks/visibleTo';
 import threadNoteRoutes from '../modules/threads/notes/routes';
+import threadMarkRoutes from '../modules/threads/marks/routes';
 import threadActivityRoutes from '../modules/threads/activity/routes';
 import { ThreadActivity } from '../modules/threads/activity/ThreadActivity';
 import providersRoutes from '../modules/agents/routes';
@@ -667,10 +668,11 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(threadActivityRoutes, {
     activity: new ThreadActivity(wiring.threadActivityRepo, (sessionIds, before, limit) => wiring.wiki.queries.sessionActivityProposals({ role: 'operator' }, sessionIds, before, limit)),
   });
+  await app.register(threadMarkRoutes, { threadRepo, markRepo: wiring.threadMarkRepo });
   await app.register(threadArtifactRoutes, { artifacts: wiring.threadArtifacts });
   await app.register(tasksRoutes, {
     muxDriverRegistry,
-    taskRepo, taskCleanupService: wiring.taskCleanupService, threadArchiveService, stopStepRuns: (taskId) => wiring.stepExecution.runner.stopAndLetGo(taskId), threadGate, deleteThread: threadDeletion(wiring.automationService), auditLogService, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService: windowRespawnService, taskRestoreService, unitTypeLoader, sidekickLoader: sidekickPackageLoader, projectSecretRepo, originationService, taskTokenRepo, scopedAuthEnabled, taskTempFiles: wiring.taskTempFiles, threadConversations: wiring.threadConversations,
+    taskRepo, taskCleanupService: wiring.taskCleanupService, threadArchiveService, stopStepRuns: (taskId) => wiring.stepExecution.runner.stopAndLetGo(taskId), threadGate, deleteThread: threadDeletion(wiring.automationService, threadRepo, notificationBus), auditLogService, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService: windowRespawnService, taskRestoreService, unitTypeLoader, sidekickLoader: sidekickPackageLoader, projectSecretRepo, originationService, taskTokenRepo, scopedAuthEnabled, taskTempFiles: wiring.taskTempFiles, threadConversations: wiring.threadConversations,
     destroyPrimaryTaskWindow: (taskId, windowName, serverName, target, reason, kill, onDestroyed) => {
       // Issue #28 third-party review, D-track fix 2 — see the identical
       // wiring on sessionsRoutes above for the rationale.

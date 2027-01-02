@@ -42,16 +42,13 @@ describe('migration 105: thread archive columns', () => {
     const columnsBefore = (db.pragma('table_info(tasks)') as Array<{ name: string }>).map((c) => c.name);
     const rowsBefore = db.prepare(`SELECT ${columnsBefore.map((c) => `"${c}"`).join(', ')} FROM tasks ORDER BY id`).all();
 
-    applyMigrations(db, {});
+    applyMigrations(db, {}, 106);
 
     const info = db.pragma('table_info(tasks)') as Array<{ name: string; type: string; notnull: number; dflt_value: string | null }>;
     expect(info.slice(0, columnsBefore.length).map((c) => c.name)).toEqual(columnsBefore);
     expect(info.slice(columnsBefore.length).map((c) => ({ name: c.name, type: c.type, notnull: c.notnull, dflt_value: c.dflt_value }))).toEqual([
       { name: 'archived_at', type: 'TEXT', notnull: 0, dflt_value: null },
       { name: 'archived_with_parent', type: 'INTEGER', notnull: 1, dflt_value: '0' },
-      // Migration 116.
-      { name: 'thread_origin', type: 'TEXT', notnull: 0, dflt_value: null },
-      { name: 'title_from_main', type: 'INTEGER', notnull: 1, dflt_value: '0' },
     ]);
     expect(db.prepare(`SELECT ${columnsBefore.map((c) => `"${c}"`).join(', ')} FROM tasks ORDER BY id`).all()).toEqual(rowsBefore);
     expect(db.prepare('SELECT id, archived_at, archived_with_parent FROM tasks ORDER BY id').all()).toEqual([

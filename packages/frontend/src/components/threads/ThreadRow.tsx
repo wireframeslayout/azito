@@ -8,6 +8,8 @@ interface ThreadRowProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> {
   posinset: number;
   setsize: number;
   title: string;
+  /** Before the title, said by it: drawn only. */
+  icon?: ReactNode;
   /** The line under the title; `''` keeps its place, undefined draws one line. */
   detail?: ReactNode;
   /** What follows the title on its line (a conversation's number). */
@@ -31,7 +33,7 @@ interface ThreadRowProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> {
 }
 
 /** One `treeitem` of the thread list: a thread (two lines) or a conversation (one). */
-export default function ThreadRow({ ref, level, posinset, setsize, title, detail, meta, expanded, onToggle, togglePress, selected, gone, working, mark, onMenu, menuPress, quietMenu, ...rest }: ThreadRowProps) {
+export default function ThreadRow({ ref, level, posinset, setsize, title, icon, detail, meta, expanded, onToggle, togglePress, selected, gone, working, mark, onMenu, menuPress, quietMenu, ...rest }: ThreadRowProps) {
   const { t } = useTranslation('workspace');
   const textId = useId();
   const markId = useId();
@@ -62,6 +64,7 @@ export default function ThreadRow({ ref, level, posinset, setsize, title, detail
       >
         {expanded !== undefined && <Icon name={expanded ? 'chevron-down' : 'chevron-right'} size={14} />}
       </span>
+      {icon}
       <span className="thread-row-text" id={textId}>
         <span className="thread-row-line">
           <span className="thread-row-title" title={title}>{title}</span>

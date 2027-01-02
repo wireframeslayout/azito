@@ -111,8 +111,35 @@ describe('an item another screen asks for', () => {
     await settle();
   }
 
+  it('that is over shows what became of it, asked for as such', async () => {
+    function Detail() {
+      const store = useActionStore();
+      return <button type="button" onClick={() => store.requestDetail({ source: 'action', id: '5' }, 1, 'confirm')}>ask detail</button>;
+    }
+    hub.items = [confirmation(1)];
+    hub.unlisted = [{ ...confirmation(5), open: false }];
+    render(<MemoryRouter><HotkeyProvider><WaitingItemsProvider enabled><Detail /><ActionsTab threadId={1} only="confirm" isVisible /></WaitingItemsProvider></HotkeyProvider></MemoryRouter>);
+    await settle();
+    await press('ask detail');
+    await settle();
+    expect(screen.getByRole('heading', { name: /Question 5/ })).toBeInTheDocument();
+    expect(screen.queryByText('That one is already over.')).toBeNull();
+  });
+
   it('is opened although the list did not hold it yet', async () => {
     await ask(() => { hub.items = [confirmation(1), confirmation(5)]; });
+    expect(screen.getByRole('heading', { name: /Question 5/ })).toBeInTheDocument();
+    expect(screen.queryByText('That one is already over.')).toBeNull();
+  });
+
+  it('is found among the confirmations although the list was left on the to-dos', async () => {
+    hub.items = [confirmation(1)];
+    render(<MemoryRouter><HotkeyProvider><WaitingItemsProvider enabled><Ask /><ActionsTab threadId={1} isVisible /></WaitingItemsProvider></HotkeyProvider></MemoryRouter>);
+    await settle();
+    await act(async () => { fireEvent.click(screen.getByRole('tab', { name: 'To-do 0' })); });
+    hub.items = [confirmation(1), confirmation(5)];
+    await press('ask');
+    await settle();
     expect(screen.getByRole('heading', { name: /Question 5/ })).toBeInTheDocument();
     expect(screen.queryByText('That one is already over.')).toBeNull();
   });
@@ -120,6 +147,20 @@ describe('an item another screen asks for', () => {
   it('is said to be over when it is not there after reading again', async () => {
     await ask(() => {});
     expect(screen.getByText('That one is already over.')).toBeInTheDocument();
+  });
+});
+
+describe('what is said of an answer', () => {
+  function Say() {
+    const store = useActionStore();
+    return <button type="button" onClick={() => store.announce('recommended', 2, 0)}>say</button>;
+  }
+
+  it('is not said by a list that is not on screen', async () => {
+    const view = render(<MemoryRouter><HotkeyProvider><WaitingItemsProvider enabled><Say /><ActionsTab isVisible={false} /></WaitingItemsProvider></HotkeyProvider></MemoryRouter>);
+    await settle();
+    await press('say');
+    expect(view.container.querySelector('[aria-live="polite"].sr-only')!.textContent).toBe('');
   });
 });
 

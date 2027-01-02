@@ -106,7 +106,7 @@ export function useTabRequests(open: OpenTab): boolean {
     const sessionId = thread ? thread.sessionId : chat!.sessionId;
     const listed = chatsRef.current.find((c) => c.id === sessionId);
     const openThread = (threadId: number) => {
-      open('thread', { threadId, sessionId, showRun: thread?.showRun }, thread?.title);
+      open('thread', { threadId, sessionId, showRun: thread?.showRun, showActions: thread?.showActions }, thread?.title);
       if (thread?.focus) focusWhenUsable(() => document.getElementById(panelDomId('', kindFor({ kind: 'thread' }).idOf({ threadId }))));
     };
     const openChat = (projectId: number) => open('chat', { projectId, sessionId }, chat?.title);

@@ -207,7 +207,7 @@ export class ConversationThreadTools {
       if (active.length >= SUBTHREAD_LIMIT) {
         throw new ThreadToolError('subthread_limit', `This thread has ${SUBTHREAD_LIMIT} subthreads that are not archived`);
       }
-      return { id: this.deps.threads.create({ title, projectId: session.projectId, parentId }).id, created: true };
+      return { id: this.deps.threads.create({ title, projectId: session.projectId, parentId, createdBySessionId: session.id }).id, created: true };
     });
     if (!made) {
       if (movedBefore) throw new ThreadToolError('thread_changed', 'This conversation moved to another thread: call again');

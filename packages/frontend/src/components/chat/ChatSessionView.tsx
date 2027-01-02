@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { formatWindowId, stripReferenceBlock } from '@azito/shared';
 import { useTranslation } from 'react-i18next';
 import { callApiWithStatus } from '../../api/contractClient';
@@ -7,6 +7,7 @@ import { useMessagingView } from '../messages/panel/useMessagingView';
 import { Button, Notice } from '../ui';
 import ChatComposer from '../transcript/ChatComposer';
 import ChatSurface from '../transcript/ChatSurface';
+import WaitingBand from '../transcript/WaitingBand';
 import { headlessCapabilities } from '../transcript/chatCapabilities';
 import { deriveContextHistory } from '../transcript/inputHistory';
 import { NO_OLDER_ENTRIES } from '../transcript/TranscriptLog';
@@ -45,6 +46,8 @@ import { watchChat } from '../../lib/watchedChats';
 import { waitingTurns, withoutWaiting } from './waitingTurns';
 import { placeMessages, replaceNotices } from '../messages/inline/placeMessages';
 import { useInlineMessages } from '../messages/inline/useInlineMessages';
+import { ThreadMarksContext } from './marks/threadMarksContext';
+import { useMarkedEntries } from './marks/useMarkedEntries';
 
 /** Why a conversation's text cannot be read. */
 const WORDED_FAILURES: ReadonlySet<string> = new Set([
@@ -161,7 +164,9 @@ function Conversation({ detail, refresh, onOpen, isVisible, threadTitle, showsSt
     () => withoutWaiting(forkView.entries, earlier === null ? waitingTurns(detail.turns) : []),
     [forkView.entries, detail.turns, earlier],
   );
-  const entries = useMemo(() => placeMessages(recorded, messages, { closed: earlier !== null }), [recorded, messages, earlier]);
+  const withMessages = useMemo(() => placeMessages(recorded, messages, { closed: earlier !== null }), [recorded, messages, earlier]);
+  const threadMarks = useContext(ThreadMarksContext);
+  const entries = useMarkedEntries(withMessages, threadMarks?.marks ?? null, session.id, { closed: earlier !== null, running });
   const shownInherited = useMemo(() => inherited && replaceNotices(inherited, messages), [inherited, messages]);
   const shownFork = forkView.fork?.folded && shownInherited
     ? { ...forkView.fork, folded: { ...forkView.fork.folded, entries: shownInherited } }
@@ -269,6 +274,19 @@ function Conversation({ detail, refresh, onOpen, isVisible, threadTitle, showsSt
           notice={(
             <>
               <HandoffRefusal handoff={handoff} />
+              {/* The card that answers is under the current conversation: an earlier record only says so. */}
+              {earlier !== null && (
+                <WaitingBand
+                  waiting={!inCli && session.activity === 'waiting'}
+                  label={t('conversations.waiting')}
+                  action={t('conversations.goToCurrent')}
+                  onGo={() => {
+                    setEarlier(null);
+                    // The button goes with the band: the keyboard goes to the conversation's heading.
+                    bodyRef.current!.closest('.chat-session')?.querySelector<HTMLElement>('[data-chat-focus-fallback]')?.focus();
+                  }}
+                />
+              )}
               {!inCli && !session.archivedAt && <SessionSchedules session={session} stop={stopSchedules} />}
               {/* What is on screen stays; only what follows it cannot be read. */}
               {failureText && !feed.loading && !feed.error && !feed.notFound && (

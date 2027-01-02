@@ -26,6 +26,8 @@ export interface NewThread {
   description?: string | null;
   /** The issue it is made from, by its URL: what tells it from a thread that only refers to one. */
   issue?: { source: 'github' | 'gitlab'; url: string };
+  /** The conversation that makes it, where one does. */
+  createdBySessionId?: number;
 }
 
 /** Which threads to list. For both fields `undefined` means no condition, `null` means `IS NULL`, and a number means equality. */

@@ -30,10 +30,10 @@ describe('migration 116', () => {
     const task = opened.prepare('SELECT * FROM tasks').get() as object;
     const session = opened.prepare('SELECT * FROM sessions').get() as object;
 
-    applyMigrations(opened, {});
+    applyMigrations(opened, {}, 117);
 
     expect(opened.prepare('SELECT * FROM tasks').get()).toEqual({ ...task, thread_origin: null, title_from_main: 0 });
-    expect(opened.prepare('SELECT * FROM sessions').get()).toEqual({ ...session, archived_with_thread: 0, create_request_id: null, create_request: null, no_file_tools: 0, cli_record_conversation: null });
+    expect(opened.prepare('SELECT * FROM sessions').get()).toEqual({ ...session, archived_with_thread: 0 });
   });
 
   it.each([

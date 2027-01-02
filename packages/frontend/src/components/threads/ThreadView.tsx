@@ -1,3 +1,4 @@
+import type { ListKind } from '../actions/listModel';
 import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useIsReadOnly } from '../../hooks/useAuthSelf';
@@ -29,7 +30,11 @@ import { threadRows } from './threadRows';
 import ThreadPanes from './ThreadPanes';
 import type { ThreadDetail } from './threadTypes';
 import { useShownConversation } from './useShownConversation';
+import { useOfferedActions } from './useOfferedActions';
+import { useShownActions } from './useShownActions';
 import { useShownRun } from './useShownRun';
+import { ThreadMarksContext } from '../chat/marks/threadMarksContext';
+import { useThreadMarks } from './useThreadMarks';
 import { useThreadArchive } from './useThreadArchive';
 import { useThreadCompose } from './useThreadCompose';
 import { useThreadDetail } from './useThreadDetail';
@@ -44,6 +49,9 @@ interface ThreadViewProps extends ThreadTabHost {
   sessionId?: number;
   /** A run asked for with the tab: its tab inside the thread is brought to the front. */
   showRun?: number;
+  /** What waits, of one kind, to be brought to the front; `onActionsShown` then lets the ask go. */
+  showActions?: ListKind;
+  onActionsShown?: () => void;
   onRunShown?: () => void;
   isVisible: boolean;
   /** `undefined`: the thread has none to show, and the tab keeps none. */
@@ -89,7 +97,7 @@ function NoConversation({ thread, onOpenRun }: { thread: ThreadDetail; onOpenRun
   );
 }
 
-function Thread({ threadId, sessionId, showRun, onRunShown, isVisible, onSelectSession, onTitle, onClose, open, setDirty, setWatched, setHidesRow, closeThrough }: ThreadViewProps) {
+function Thread({ threadId, sessionId, showRun, onRunShown, showActions, onActionsShown, isVisible, onSelectSession, onTitle, onClose, open, setDirty, setWatched, setHidesRow, closeThrough }: ThreadViewProps) {
   const root = useRef<HTMLDivElement>(null);
   const { t } = useTranslation('workspace');
   const idPrefix = useId();
@@ -121,6 +129,9 @@ function Thread({ threadId, sessionId, showRun, onRunShown, isVisible, onSelectS
     canAdd,
   });
   useShownRun({ thread: data, tabs, sessionId, showRun, onRunShown, isVisible });
+  const marks = useThreadMarks({ threadId, isVisible, readOnly, archived, tabs });
+  useShownActions({ threadId, isRead: !!data, tabs, showActions, onActionsShown });
+  useOfferedActions({ threadId, tabs, conversation: compose.front ? null : shown, isReady: !!data && isVisible && !gone, root });
   // The header has "back". Before it is drawn, and where the thread cannot be shown, a narrow screen draws a bar with it.
   const hidesRow = !!data && !(gone && tabs.items.length <= 1);
   useEffect(() => {
@@ -256,7 +267,9 @@ function Thread({ threadId, sessionId, showRun, onRunShown, isVisible, onSelectS
         </div>
       )}
       <ThreadActivityContext.Provider value={activity}>
+      <ThreadMarksContext.Provider value={marks}>
         <ThreadPanes thread={data} gone={gone} refresh={refresh} tabs={tabs} isVisible={isVisible} canAdd={canAdd} renderChat={chat} buttonsRef={setButtons} />
+      </ThreadMarksContext.Provider>
       </ThreadActivityContext.Provider>
     </div>
   );

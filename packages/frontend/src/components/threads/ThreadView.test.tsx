@@ -26,7 +26,9 @@ const mocks = vi.hoisted(() => ({
   views: new Map<number, { isVisible: boolean; threadTitle?: string; onOpenSession: (id: number, title: string | null) => void }>(),
 }));
 
-vi.mock('../actions/useWaitingItems', () => ({ useActionStore: () => ({ requestOpen: vi.fn() }) }));
+vi.mock('../actions/useWaitingItems', () => ({ useActionStore: () => ({ requestOpen: vi.fn() }), useOptionalActionStore: () => null, useWaitingList: () => null }));
+// Counted here are the reads of the thread; the marks have tests of their own.
+vi.mock('./useThreadMarks', () => ({ useThreadMarks: () => null }));
 vi.mock('../../hooks/useServerStatuses', () => ({ useServerStatuses: () => ({ servers: [], serversLoaded: false }) }));
 vi.mock('../../api/contractClient', () => ({ callApiWithStatus: vi.fn() }));
 // More than one hook of the view listens: a notice goes to each.

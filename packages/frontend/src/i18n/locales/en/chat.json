@@ -67,7 +67,9 @@
   "conversations": {
     "label": "Conversation shown",
     "current": "Current",
-    "earlier": "Earlier {{number}}"
+    "earlier": "Earlier {{number}}",
+    "waiting": "The current conversation is waiting for a reply",
+    "goToCurrent": "Go to it"
   },
   "readOnly": {
     "unreachable": "The server cannot be reached. You can continue once it can.",
@@ -386,5 +388,33 @@
       "other_window_unreadable": "What runs in {{window}} cannot be told. Wait a moment, then move again."
     },
     "conversation": "Conversation to move"
+  },
+  "marks": {
+    "confirm": {
+      "asked": "Asked for a confirmation",
+      "askedMany": "Asked for {{count}} confirmations",
+      "part": "Asked for {{count}} confirmations, {{left}} left",
+      "done": "Confirmation settled",
+      "doneMany": "Confirmations settled",
+      "withdrawn": "Confirmation withdrawn",
+      "withdrawnMany": "Confirmations withdrawn"
+    },
+    "todo": {
+      "asked": "Added a to-do",
+      "askedMany": "Added {{count}} to-dos",
+      "part": "Added {{count}} to-dos, {{left}} left",
+      "done": "To-do settled",
+      "doneMany": "To-dos settled",
+      "withdrawn": "To-do withdrawn",
+      "withdrawnMany": "To-dos withdrawn"
+    },
+    "subthread": {
+      "made_one": "{{count}} subthread",
+      "made_other": "{{count}} subthreads",
+      "archived_one": "{{count}} subthread, archived",
+      "archived_other": "{{count}} subthreads, archived",
+      "choose": "Choose a subthread to open",
+      "archivedItem": "{{name}} (archived)"
+    }
   }
 }

@@ -13,7 +13,7 @@ import { itemKey, type WaitingRead } from './actionTypes';
 import DetailPane from './detail/DetailPane';
 import { restoreScroll } from './restoreScroll';
 import { useDetailSelection } from './detail/useDetailSelection';
-import { buildGroups, inThread, isSelected, nextKey, type ListKind } from './listModel';
+import { buildGroups, isSelected, nextKey, type ListKind } from './listModel';
 import { createRowCursor } from './rowCursor';
 import { keepRow } from './rowFocus';
 import SendBar from './SendBar';
@@ -23,6 +23,7 @@ import { useRecommend } from './useRecommend';
 import { useSendAnswers } from './useSendAnswers';
 import { useSteadyNotice } from './useSteadyNotice';
 import { useActionState, useActionStore } from './useWaitingItems';
+import { countWaiting, inThread } from './waitingCount';
 import './actions.css';
 import './detail/detail.css';
 
@@ -33,6 +34,8 @@ interface ActionsTabProps {
   isVisible: boolean;
   /** Told whether an item covers the list: it has a "back" of its own, and a narrow screen draws no other. */
   onCover?: (covering: boolean) => void;
+  /** One kind only, with no heading and no way to the others: a tab inside a thread. */
+  only?: ListKind;
 }
 
 export default function ActionsTab(props: ActionsTabProps) {
@@ -69,14 +72,25 @@ function Waiting({ error, onRetry }: { error: string | null; onRetry: () => void
   );
 }
 
-function Announcer() {
+function Announcer({ isVisible }: { isVisible: boolean }) {
   const { t } = useTranslation('workspace');
   const store = useActionStore();
   const announcement = useActionState(store, (state) => state.announcement);
+  const [joined, setJoined] = useState<number | null>(null);
+  useEffect(() => {
+    if (!isVisible) return undefined;
+    const { id, leave } = store.joinAnnouncers();
+    setJoined(id);
+    return leave;
+  }, [store, isVisible]);
+  const speaks = useActionState(store, (state) => joined !== null && state.announcer === joined);
+  // What was said before it was this one's turn is not said again.
+  const heard = useRef(0);
+  if (!speaks) heard.current = announcement?.seq ?? 0;
   return (
     <div className="sr-only" aria-live="polite">
       {/* Made anew each time, so that the same words are said again. */}
-      {announcement && (
+      {speaks && announcement && announcement.seq > heard.current && (
         <span key={announcement.seq}>
           {t(`actions.announce.${announcement.key}`, { count: announcement.count, failed: announcement.failed, name: announcement.name })}
         </span>
@@ -85,21 +99,24 @@ function Announcer() {
   );
 }
 
-function Actions({ threadId, isVisible, onCover }: ActionsTabProps) {
+function Actions({ threadId, isVisible, onCover, only }: ActionsTabProps) {
   const store = useActionStore();
   const list = useActionState(store, (state) => state.list);
   const error = useActionState(store, (state) => state.error);
   return (
     <div className="actions-tab">
       {list
-        ? <ActionList list={list} threadId={threadId} isVisible={isVisible} onCover={onCover} />
+        ? <ActionList list={list} threadId={threadId} isVisible={isVisible} onCover={onCover} only={only} />
         : <Waiting error={error} onRetry={() => store.reread()} />}
-      <Announcer />
+      <Announcer isVisible={isVisible} />
     </div>
   );
 }
 
-function ActionList({ list, threadId, isVisible, onCover }: ActionsTabProps & { list: WaitingRead }) {
+/** An answer whose item is no longer listed belongs to no thread: a tab of one leaves it to the screen. */
+const NO_HELD = {};
+
+function ActionList({ list, threadId, isVisible, onCover, only }: ActionsTabProps & { list: WaitingRead }) {
   const { t } = useTranslation('workspace');
   const store = useActionStore();
   const answers = useSendAnswers(store);
@@ -110,7 +127,7 @@ function ActionList({ list, threadId, isVisible, onCover }: ActionsTabProps & { 
   useActionState(store, (state) => state.acting);
   const [cursor] = useState(createRowCursor);
   const cautionId = useId();
-  const [view, setView] = useState<ListKind | 'closed'>('confirm');
+  const [view, setView] = useState<ListKind | 'closed'>(only ?? 'confirm');
   const mode: ListKind = view === 'closed' ? 'confirm' : view;
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
   const { still, handlers } = useHeldStill();
@@ -120,15 +137,18 @@ function ActionList({ list, threadId, isVisible, onCover }: ActionsTabProps & { 
   const [finished, setFinished] = useState(false);
   // An item the history names is shown only while it is listed here: a number may mean another one by now.
   const restore = useCallback((key: string, kind: string) => {
-    const item = list.items.find((candidate) => itemKey(candidate) === key && candidate.kind === kind && inThread(candidate, threadId));
+    const item = list.items.find((candidate) => itemKey(candidate) === key && candidate.kind === kind && inThread(candidate, threadId)
+      && (only === undefined || candidate.kind === only));
     if (!item) {
       setFinished(list.unavailable.length === 0 && list.total <= list.items.length);
       return false;
     }
     setView(item.kind);
     return true;
-  }, [list, threadId]);
-  const selection = useDetailSelection(store, split, { list: threadId === undefined ? 'actions' : `actions:${threadId}`, isVisible, restore });
+  }, [list, threadId, only]);
+  // As the history names it: each list on screen its own, so that "back" is of one of them.
+  const listName = [only ? 'thread-actions' : 'actions', threadId, only].filter((part) => part !== undefined).join(':');
+  const selection = useDetailSelection(store, split, { list: listName, isVisible, restore });
   // A list that is put away forgets how far down it was: that is kept here, for whichever of its parts scrolls.
   const places = useRef(new Map<Element, number>());
   useLayoutEffect(() => (selection.covering ? undefined : restoreScroll([...places.current])), [selection.covering]);
@@ -145,7 +165,7 @@ function ActionList({ list, threadId, isVisible, onCover }: ActionsTabProps & { 
   }, [store, mode]));
 
   // The same row objects until what is read (or the language of the titles) changes: choosing an answer then redraws that row only.
-  const groups = useMemo(() => buildGroups(list.items, held, threadId, mode), [list, held, threadId, mode, t]);
+  const groups = useMemo(() => buildGroups(list.items, only ? NO_HELD : held, threadId, mode), [list, held, threadId, mode, only, t]);
   const rows = groups.flatMap((group) => group.rows);
   const selected = rows.filter((row) => row.item !== null && !sending[row.key] && isSelected(row.item, drafts[row.key], held[row.key])).map((row) => row.key);
   const pending = rows.filter((row) => sending[row.key] || (held[row.key] && held[row.key].state !== 'returned')).map((row) => row.key);
@@ -168,10 +188,9 @@ function ActionList({ list, threadId, isVisible, onCover }: ActionsTabProps & { 
   });
 
   const partial = list.unavailable.length > 0 || list.total > list.items.length;
-  const countOf = (kind: ListKind) => list.items.filter((item) => item.kind === kind && inThread(item, threadId)).length;
   // What could not be read is not counted as nothing.
   const label = (kind: ListKind) => {
-    const count = countOf(kind);
+    const count = countWaiting(list.items, kind, threadId);
     return count === 0 && partial ? t(`actions.kind.${kind}Unknown`) : t(`actions.kind.${kind}`, { count });
   };
   const toggle = (id: string) => setClosed((current) => {
@@ -193,17 +212,20 @@ function ActionList({ list, threadId, isVisible, onCover }: ActionsTabProps & { 
   const openRequest = useActionState(store, (state) => state.openRequest);
   const listSeq = useActionState(store, (state) => state.listSeq);
   useEffect(() => {
-    if (!openRequest || openRequest.threadId !== threadId) return;
-    const listed = list.items.some((item) => item.kind === 'confirm' && itemKey(item) === openRequest.key && inThread(item, threadId));
-    if (!listed && listSeq < openRequest.read) return;
+    if (!openRequest || openRequest.threadId !== threadId || openRequest.list !== only) return;
+    // Asked of the screen, it is a confirmation whichever kind its list was left on.
+    const kind = only ?? 'confirm';
+    const listed = list.items.some((item) => item.kind === kind && itemKey(item) === openRequest.key && inThread(item, threadId));
+    if (!listed && !openRequest.unlisted && listSeq < openRequest.read) return;
     store.takeOpenRequest();
     // A list that is not all there is says nothing about what it does not hold: the detail will.
     const complete = list.unavailable.length === 0 && list.total <= list.items.length;
-    setFinished(!listed && complete);
-    if (!listed && complete) return;
-    setView('confirm');
+    const over = !listed && complete && !openRequest.unlisted;
+    setFinished(over);
+    if (over) return;
+    setView(kind);
     selection.open(openRequest.key);
-  }, [openRequest, listSeq, list, store, threadId, selection]);
+  }, [openRequest, listSeq, list, store, threadId, only, selection]);
 
   // Where the item of the detail stood when it was last listed: what comes after it, once it is gone.
   const listOrder = useRef<string[]>([]);
@@ -212,28 +234,36 @@ function ActionList({ list, threadId, isVisible, onCover }: ActionsTabProps & { 
   const waitingKeys = new Set(rows.filter((row) => !row.gone && !pending.includes(row.key)).map((row) => row.key));
   const next = selection.shown === null ? null : nextKey(listOrder.current, selection.shown, waitingKeys);
 
+  // A tab inside a thread takes the keyboard where no row is left to give it to: it has no switch.
   return (
-    <div ref={split} className="actions-split" data-wide={(selection.wide && view !== 'closed') || undefined}>
+    <div ref={split} className="actions-split" tabIndex={only && -1} data-wide={(selection.wide && view !== 'closed') || undefined}>
       <div className="actions-list" hidden={selection.covering}
         onScrollCapture={(event) => { places.current.set(event.target as Element, (event.target as Element).scrollTop); }}
       >
-        <header className="actions-head">
-          <h2>{threadId === undefined ? t('actions.title') : t('actions.titleOf', { id: threadId })}</h2>
-          <SegmentedToggle
-            ariaLabel={t('actions.kind.label')}
-            value={view}
-            onChange={showView}
-            options={[{ value: 'confirm', label: label('confirm') }, { value: 'todo', label: label('todo') }, { value: 'closed', label: t('actions.kind.closed') }]}
-          />
-          {view === 'confirm' && (
-            <div className="action-recommend">
-              <span id={cautionId} className="action-recommend-caution">{t('actions.recommend.caution')}</span>
-              <Button ref={recommendButton} size="sm" aria-describedby={cautionId} aria-disabled={recommend.available === 0 || undefined} onClick={recommend.apply}>
-                {t('actions.recommend.button')}
-              </Button>
-            </div>
-          )}
-        </header>
+        {/* A tab inside a thread is named by its tab. */}
+        {only !== 'todo' && (
+          <header className="actions-head">
+            {!only && (
+              <>
+                <h2>{threadId === undefined ? t('actions.title') : t('actions.titleOf', { id: threadId })}</h2>
+                <SegmentedToggle
+                  ariaLabel={t('actions.kind.label')}
+                  value={view}
+                  onChange={showView}
+                  options={[{ value: 'confirm', label: label('confirm') }, { value: 'todo', label: label('todo') }, { value: 'closed', label: t('actions.kind.closed') }]}
+                />
+              </>
+            )}
+            {view === 'confirm' && (
+              <div className="action-recommend">
+                <span id={cautionId} className="action-recommend-caution">{t('actions.recommend.caution')}</span>
+                <Button ref={recommendButton} size="sm" aria-describedby={cautionId} aria-disabled={recommend.available === 0 || undefined} onClick={recommend.apply}>
+                  {t('actions.recommend.button')}
+                </Button>
+              </div>
+            )}
+          </header>
+        )}
         {finished && (
           <Notice tone="info" action={<Button size="sm" onClick={() => setFinished(false)}>{t('common:actions.close')}</Button>}>
             {t('actions.alreadyOver')}

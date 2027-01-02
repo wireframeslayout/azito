@@ -169,6 +169,7 @@ import { TaskThreadRunCloser } from '../modules/tasks/TaskThreadRunCloser';
 import { SqliteThreadRepository } from '../modules/threads/SqliteThreadRepository';
 import { ThreadConversations } from '../modules/threads/ThreadConversations';
 import { SqliteThreadNoteRepository } from '../modules/threads/notes/SqliteThreadNoteRepository';
+import { SqliteThreadMarkRepository } from '../modules/threads/marks/SqliteThreadMarkRepository';
 import { SqliteThreadActivityRepository } from '../modules/threads/activity/SqliteThreadActivityRepository';
 import { ThreadArchiveService } from '../modules/threads/ThreadArchiveService';
 import { SqliteThreadViewRepository } from '../modules/threads/SqliteThreadViewRepository';
@@ -326,6 +327,7 @@ export interface Repositories {
   threadConversations: ThreadConversations;
   threadNoteRepo: SqliteThreadNoteRepository;
   threadActivityRepo: SqliteThreadActivityRepository;
+  threadMarkRepo: SqliteThreadMarkRepository;
   runRepo: SqliteRunRepository;
   threadReferenceRepo: SqliteThreadReferenceRepository;
   taskTokenRepo: SqliteTaskTokenRepository;
@@ -590,6 +592,7 @@ function buildRepositories(db: SqliteDatabase, hubHost: HostProfile | null): Rep
   const threadConversations = new ThreadConversations(db);
   const threadNoteRepo = new SqliteThreadNoteRepository(db);
   const threadActivityRepo = new SqliteThreadActivityRepository(db);
+  const threadMarkRepo = new SqliteThreadMarkRepository(db);
   const runRepo = new SqliteRunRepository(db);
   const threadReferenceRepo = new SqliteThreadReferenceRepository(db);
   const logRepo = new SqliteExecutionLogRepository(db);
@@ -621,6 +624,7 @@ function buildRepositories(db: SqliteDatabase, hubHost: HostProfile | null): Rep
     threadConversations,
     threadNoteRepo,
     threadActivityRepo,
+    threadMarkRepo,
     runRepo,
     threadReferenceRepo,
     taskTokenRepo,
