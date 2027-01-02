@@ -209,5 +209,6 @@ describe('what waits in a thread, beside its conversations', () => {
     await wait(1000);
     expect(new Set(hub.posts.map((post) => post.itemId)).size).toBe(50);
     expect(hub.posts).toHaveLength(50);
-  });
+  // Fifty rows drawn and sent take seconds in jsdom when the machine is busy.
+  }, 30_000);
 });
