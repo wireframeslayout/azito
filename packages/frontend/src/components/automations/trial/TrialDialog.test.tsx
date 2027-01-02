@@ -52,9 +52,9 @@ describe('trying once', () => {
     for (const words of ['A try really pushes', 'View this number', 'Please fix it', 'This issue is closed.', 'A tried issue is still taken later']) {
       expect(document.body).toHaveTextContent(words);
     }
-    expect(button('Try').disabled).toBe(true);
+    expect(button('Run').disabled).toBe(true);
     await click(check());
-    await click(button('Try'));
+    await click(button('Run'));
     expect(sent('POST /api/automations/:id/trial')).toMatchObject([{ issue: 8, fingerprint: 'a'.repeat(64) }]);
     await click(button('Open the run'));
     expect(mocks.openThread).toHaveBeenCalledWith({ threadId: 30, focus: true, showRun: 202 });
@@ -70,12 +70,12 @@ describe('trying once', () => {
     await act(async () => {});
     expect(document.body).toHaveTextContent('Delete the old files');
     expect(document.body).not.toHaveTextContent('Look for old files');
-    await click(button('Try'));
+    await click(button('Run'));
     const changes = screen.getByRole('list', { name: 'Request' });
     expect(changes).toHaveTextContent('Delete every file');
-    expect(button('Try').disabled).toBe(true);
+    expect(button('Run').disabled).toBe(true);
     await click(button('I have checked'));
-    expect(button('Try').disabled).toBe(false);
+    expect(button('Run').disabled).toBe(false);
   });
 
   it('leaves out who needs no approval, and warns by whether anything is pushed', async () => {
@@ -91,11 +91,11 @@ describe('trying once', () => {
     answers.start = async () => ({ status: 409, body: { error: 'x', code: 'workflow_changed', preview: preview('New words', 'b') } });
     await pickIssue();
     await click(check());
-    await click(button('Try'));
+    await click(button('Run'));
     expect(document.body).toHaveTextContent('The issue text changed');
     expect(document.body).toHaveTextContent('New words');
     expect(check().checked).toBe(false);
-    expect(button('Try').disabled).toBe(true);
+    expect(button('Run').disabled).toBe(true);
   });
 
   it('sends the same request again where no answer came', async () => {
@@ -106,9 +106,9 @@ describe('trying once', () => {
     };
     await pickIssue();
     await click(check());
-    await click(button('Try'));
+    await click(button('Run'));
     expect(document.body).toHaveTextContent('Sending again does not run it twice');
-    await click(button('Send again'));
+    await click(button('Resend'));
     const [first, second] = sent('POST /api/automations/:id/trial');
     expect(second.requestId).toBe(first.requestId);
     expect(document.body).toHaveTextContent('Started #2');

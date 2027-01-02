@@ -1,7 +1,7 @@
 {
   "retry": "Try again",
   "tab": {
-    "new": "Create an automation",
+    "new": "New automation",
     "edit": "Edit automation"
   },
   "new": {
@@ -10,13 +10,13 @@
     "automation": "Automation"
   },
   "entry": {
-    "create": "Create an automation"
+    "create": "New automation"
   },
   "refusal": {
     "workflow_not_standalone": "Only other workflows use this one",
     "workflow_many_targets": "A workflow that works on many at once cannot be used",
-    "trigger_not_allowed": "This workflow cannot be started this way",
-    "target_needs_issues": "Starting on issues needs issues as the target",
+    "trigger_not_allowed": "This workflow cannot be started by this trigger",
+    "target_needs_issues": "An issue trigger needs issues as the target",
     "input_not_accepted": "This workflow does not take this target"
   },
   "form": {
@@ -48,8 +48,8 @@
       "issues": "Issues of a repository"
     },
     "trigger": {
-      "label": "Starts",
-      "schedule": "At set times",
+      "label": "Trigger",
+      "schedule": "Schedule",
       "issue": "When an issue is labelled"
     },
     "days": {
@@ -105,7 +105,7 @@
       "unread": "No answer came and the list cannot be read. Sending again may create it twice.",
       "open": "Open \"{{name}}\" (#{{number}})"
     },
-    "savingTurnsOff": "Saving turns it off. Check it and turn it on again.",
+    "savingTurnsOff": "Saving disables it. Check it and enable it again.",
     "stillMissing": "Still needed: {{fields}}",
     "separator": ", ",
     "fieldName": {
@@ -119,7 +119,7 @@
     "cancel": "Cancel",
     "create": "Create",
     "save": "Save",
-    "saved": "Saved. It is off.",
+    "saved": "Saved. It is disabled.",
     "changedAfterSave": "You changed things after saving. Carry on, and save again.",
     "unsaved": "No answer came and it is not saved. Save again.",
     "unread": "No answer came and what is there cannot be read. Save again later.",
@@ -130,35 +130,35 @@
   },
   "bar": {
     "label": "Automation",
-    "on": "On",
-    "off": "Off",
+    "on": "Enabled",
+    "off": "Disabled",
     "next": "Next run: {{time}} ({{zone}})",
     "watching": "Watching issues",
-    "turnOn": "Turn on",
-    "turnOff": "Turn off",
+    "turnOn": "Enable",
+    "turnOff": "Disable",
     "look": "Check contents",
     "edit": "Edit",
     "delete": "Delete",
-    "again": "Check and turn on again",
-    "pausedFailures": "Turned off after failing several times in a row. Fix the cause, then check and turn it on again.",
-    "pausedChanged": "Turned off because what it runs changed. See what changed, then turn it on again.",
+    "again": "Check and enable again",
+    "pausedFailures": "Disabled after failing several times in a row. Fix the cause, then check and enable it again.",
+    "pausedChanged": "Disabled because what it runs changed. See what changed, then enable it again.",
     "loadFailed": "The automation could not be read",
     "deleteTitle": "Delete \"{{name}}\"?",
     "deleteMessage": "The automation is deleted. Its thread and results stay.",
     "deleted": "Deleted. The thread and results are still there.",
     "noAnswer": "No answer came",
-    "stillStopping": "It is off, but a run is not yet seen to have stopped",
+    "stillStopping": "It is disabled, but a run is not yet seen to have stopped",
     "notDeletedStillStopping": "Not deleted: a run is not yet seen to have stopped",
-    "turningOff": "Turning off…",
-    "unsure": "Cannot tell whether it is off",
-    "unsureNotice": "No answer came. Turn it off again.",
+    "turningOff": "Disabling…",
+    "unsure": "Cannot tell whether it is disabled",
+    "unsureNotice": "No answer came. Disable it again.",
     "nextOwn": "your time: {{time}}",
-    "try": "Try once now",
-    "fires": "Runs"
+    "try": "Run once now",
+    "fires": "Run history"
   },
   "running": {
     "title": "Runs at work: {{count}}",
-    "disableMessage": "It is off. What about the runs at work?",
+    "disableMessage": "It is disabled. What about the runs at work?",
     "deleteMessage": "Choose what happens to the runs at work before deleting.",
     "keep": "Keep them going",
     "stop": "Stop them too",
@@ -169,9 +169,9 @@
     "title": "Check contents: {{name}}",
     "reading": "Reading the workflow, skills, modules and repository issues… (this can take a minute)",
     "failed": "The contents could not be read",
-    "enable": "Turn on",
-    "enableAgain": "Turn on with these contents",
-    "enabled": "Turned on",
+    "enable": "Enable",
+    "enableAgain": "Enable with these contents",
+    "enabled": "Enabled",
     "head": {
       "when": "When",
       "what": "On what",
@@ -200,7 +200,7 @@
     "pushes": "A step pushes and opens a pull request",
     "noPush": "No step pushes or opens a pull request",
     "unaskedAuthors": "Issues by authors who need no approval ({{authors}}) run commands without checking, with no person looking.",
-    "problems": "It cannot be turned on until these are fixed",
+    "problems": "It cannot be enabled until these are fixed",
     "trust": "Trust this folder",
     "go": {
       "form": "Edit",
@@ -212,7 +212,7 @@
     "changedMeanwhile": "The contents changed while you were reading. Check what changed.",
     "changedUnseen": "What changed cannot be shown. Read all of it again.",
     "seen": "I have checked",
-    "sinceApproved": "Changed since you last turned it on",
+    "sinceApproved": "Changed since you last enabled it",
     "change": {
       "workflow": "Workflow",
       "step": "Step {{name}}",
@@ -268,7 +268,7 @@
     "secrets": "Secret names: {{names}}",
     "noSecrets": "No secrets are used",
     "noAnswer": "No answer came. Check the current state.",
-    "noneFound": "No difference from what you last turned on is found.",
+    "noneFound": "No difference from what you last enabled is found.",
     "asks": "It asks for your confirmation at: {{steps}}",
     "wholeRequest": "The whole request",
     "problemSteps": "Steps: {{steps}}",
@@ -303,8 +303,8 @@
     "steps_still_running": "A run is not yet seen to have stopped",
     "too_many_issues": "Too many open issues. Narrow the labels",
     "issues_unreadable": "The issues could not be read. Try again",
-    "approval_too_large": "The contents are too large to turn on. Shorten the skills and modules",
-    "turned_off_meanwhile": "It was turned off on another screen. It is not on",
+    "approval_too_large": "The contents are too large to enable. Shorten the skills and modules",
+    "turned_off_meanwhile": "It was disabled on another screen. It is not enabled",
     "invalid_automation": "Some fields need a change",
     "issue_has_open_fire": "A run of this issue has not ended, so it cannot be tried",
     "issue_not_found": "That issue cannot be read. Check the number",
@@ -395,9 +395,9 @@
     }
   },
   "fires": {
-    "label": "Runs",
+    "label": "Run history",
     "empty": "No runs yet",
-    "unread": "The runs could not be read",
+    "unread": "The run history could not be read",
     "stale": "The latest state could not be read",
     "more": "Load older runs",
     "detail": "Details",
@@ -464,7 +464,7 @@
       "declined": "Declined",
       "no_target": "There was no issue to work on",
       "cancelled_by_user": "Cancelled by a person",
-      "automation_off": "The automation was turned off",
+      "automation_off": "The automation was disabled",
       "thread_archived": "The thread was archived",
       "issue_closed": "The issue was closed",
       "label_removed": "A label was removed",
@@ -517,13 +517,13 @@
     "worktreesLeft": "Working folders left: {{count}}. The automations guide says how to clear them."
   },
   "trial": {
-    "title": "Try once now: {{name}}",
+    "title": "Run once now: {{name}}",
     "rerunTitle": "Run #{{number}} again: {{name}}",
-    "when": "Once, now (works while off)",
+    "when": "Once, now (runs while disabled)",
     "outside": "A try really pushes, opens pull requests and acts outside.",
-    "start": "Try",
+    "start": "Run",
     "rerun": "Run again",
-    "sendAgain": "Send again",
+    "sendAgain": "Resend",
     "unanswered": "No answer. Sending again does not run it twice.",
     "started": "Started #{{number}}.",
     "open": "Open the run",

@@ -98,3 +98,19 @@ describe('i18n resources', () => {
     });
   }
 });
+
+describe("the new screen's words (next.json)", () => {
+  for (const lang of ['en', 'ja']) {
+    const overlay = getLeafValues(loadNamespace(lang, 'next'));
+
+    it(`${lang}: lays words only over keys that exist, with the same interpolation`, () => {
+      for (const { key, value } of overlay) {
+        const [ns, ...path] = key.split('.');
+        const base = new Map(getLeafValues(loadNamespace(lang, ns)).map((leaf) => [leaf.key, leaf.value]));
+        const under = base.get(path.join('.'));
+        expect(under, `${lang}/next.json key "${key}" has nothing under it`).toBeDefined();
+        expect(extractInterpolationVars(value), `interpolation mismatch in ${lang} ${key}`).toEqual(extractInterpolationVars(under!));
+      }
+    });
+  }
+});

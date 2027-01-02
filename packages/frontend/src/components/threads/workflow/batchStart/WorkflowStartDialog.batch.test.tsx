@@ -612,9 +612,9 @@ describe('going on from the batch before', () => {
     expect(one.getByText('3 commits will be brought in.')).toBeInTheDocument();
     expect(one.getByText('It started from another branch (side).')).toBeInTheDocument();
     expect(one.getByText(/2 commits were made after it/)).toBeInTheDocument();
-    expect(one.getByRole('button', { name: 'Do again' })).toBeInTheDocument();
+    expect(one.getByRole('button', { name: 'Run again' })).toBeInTheDocument();
     expect(one.queryByRole('button', { name: 'Go on' })).toBeNull();
-    fireEvent.click(one.getByRole('button', { name: 'Do again' }));
+    fireEvent.click(one.getByRole('button', { name: 'Run again' }));
     await settle();
     expect(asked.at(-1)!.items![0]).toMatchObject({ threadId: 1, previous: 'redo' });
   });

@@ -1,0 +1,411 @@
+{
+  "browser": {
+    "connection": {
+      "reconnecting": "再接続しています"
+    },
+    "fileChooser": {
+      "select": "ファイルを選択"
+    }
+  },
+  "chat": {
+    "askedFolderMissing": "指定のフォルダからは開始できません。下のサーバーとフォルダを確認してください。",
+    "cli": {
+      "back": "チャットに切り替え"
+    },
+    "earlierSend": {
+      "failed": "会話を開始できませんでした: {{reason}}"
+    },
+    "errors": {
+      "agent_outdated": "サーバーの AZITO agent が古いため開始できません。agent を更新してください。",
+      "background_running": "裏の作業を停止してから実行してください。",
+      "cli_window_open": "会話の CLI のウィンドウが残っているか、有無を確かめられません。ウィンドウを閉じてから、もう一度「チャットに切り替え」を押してください。",
+      "config_dir_differs": "CLI が別の設定フォルダ（CLAUDE_CONFIG_DIR）を読むことになるため開けません。そのサーバーの環境変数 CLAUDE_CONFIG_DIR（Windows はユーザーかシステムの環境変数、ほかはハブや agent を起動した環境）を外し、サインインし直す（またはハブ・agent・misao を起動し直す）とできます。",
+      "conversation_missing": "この会話の記録が見つからないため、再開できません（空の会話は始めません）。続けるには、新規チャットを開始してください。",
+      "conversation_taken": "CLI の会話は別のチャットで使われています。「このチャットの会話」を選択してください。",
+      "folder_moved": "プロジェクトのフォルダが変わりました。もう一度開始してください。",
+      "folder_removed": "作業フォルダは片付けました。新規会話で開始してください。",
+      "folder_unavailable": "フォルダを開けません。",
+      "fork_source_missing": "元の会話の記録が見つからないため、開始できません。",
+      "harness_outdated": "サーバーのハーネスが古いため開始できません。サーバーの設定から更新してください。",
+      "harness_processes_left": "この版の AZITO かサーバーの agent では、この会話のハーネスを動かせず、停止できませんでした。残っているプロセスを手で終わらせると、会話をしまえます（{{reason}}）。",
+      "insufficient_resources": "サーバーの空きが足りないため開始できません。",
+      "linger_required": "サーバーで linger が有効になっていないため開始できません。そのサーバーで `loginctl enable-linger` を実行してください。",
+      "needs_resolution": "途切れた発言をどうするか選択してください。",
+      "no_project_folder": "このプロジェクトには、チャットで使えるサーバーに登録したフォルダがありません。",
+      "outside_project": "登録したフォルダと、その worktree でだけ開始できます。",
+      "owned_by_terminal": "CLI で使用中です。「チャットに切り替え」を押してから操作してください。",
+      "runner_unreachable": "実行中のプロセスに接続できません。",
+      "terminal_failed": "CLI のウィンドウを開けませんでした。チャットでそのまま続けられます（「CLI で使用中」になったときは、「チャットに切り替え」で戻せます）。",
+      "terminal_failed_window": "CLI を開けませんでしたが、ウィンドウが残っています。「チャットに切り替え」で片付けてください。",
+      "too_many_conversations": "同時に動かせるチャットの上限（{{limit}} 個）に達しているため開始できません。サーバーの詳細の「同時に動かせるチャット」で上限を変更するか、動いているチャットが終わるのを待ってください。",
+      "trust_required": "フォルダを信頼してください。"
+    },
+    "folder": "フォルダ",
+    "fork": {
+      "folderGone": "選んだ worktree が使えなくなりました。同じフォルダに戻しました。",
+      "notCarried": "元の会話は引き継がれていません。前の版がこのフォークを空の会話として開始しました。",
+      "sameFolder": "同じフォルダ（{{folder}}）",
+      "uncommittedUnknown": "元のフォルダの、コミットしていない変更の件数は確かめられませんでした。",
+      "uncommitted_one": "元のフォルダに、コミットしていない変更が {{count}} 件あります。",
+      "uncommitted_other": "元のフォルダに、コミットしていない変更が {{count}} 件あります。"
+    },
+    "marks": {
+      "subthread": {
+        "choose": "開くサブスレッドを選択"
+      }
+    },
+    "messaging": {
+      "restart": {
+        "later": "後で",
+        "stops": "開き直すと、このウィンドウでいま実行中の作業は止まります。"
+      }
+    },
+    "move": {
+      "refusals": {
+        "busy": "端末の Claude Code が応答中です。終わるまで待つか、停止してから、もう一度移してください。止まっているのに出るときは、端末で Claude Code を終えてから移せます。",
+        "config_dir_unsupported": "agent サーバーの別の設定フォルダにある会話は移せません。端末で続けてください。",
+        "trust_required": "{{path}} の中の設定（フック・MCP など）も実行されます。信頼できるフォルダだけを信頼してください。"
+      }
+    },
+    "new": "新規チャット",
+    "problem": {
+      "conversation_conflict": "会話が別の会話と重なったため停止しました。新規チャットを開始してください。",
+      "fork_point_missing": "選んだ返事から分かれなかったため停止しました。新規チャットを開始してください。"
+    },
+    "readOnly": {
+      "needsResolution": "途切れた発言をどうするか選択してください。"
+    },
+    "request": {
+      "allowance": {
+        "directory": "{{path}} を作業フォルダに追加",
+        "edits": "このチャットのフォルダの編集すべて（ファイルを作る・消すコマンドを含む）"
+      }
+    },
+    "schedules": {
+      "stopAll": "すべて停止",
+      "stopTitle": "予約をすべて停止しますか"
+    },
+    "status": {
+      "changeSettings": "モデルと設定を変更: {{value}}",
+      "unreachable": "{{server}} に接続できません"
+    },
+    "transcriptFailure": {
+      "agent_unreachable": "{{server}} に接続できないため、会話を読めません。つながると自動で表示します。",
+      "transcript_unreadable": "{{server}} で会話の記録を読む権限がありません。記録のフォルダとファイルの権限を確かめてください。"
+    },
+    "transcriptMissing": {
+      "description": "移動または削除されたか、別の設定フォルダにあります。"
+    },
+    "trust": {
+      "message": "{{path}} の中の設定（フック・MCP など）も実行されます。信頼できるフォルダだけで開始してください。",
+      "title": "このフォルダを信頼しますか"
+    },
+    "unconfirmed": {
+      "discard": "削除",
+      "resend": "再送信"
+    }
+  },
+  "common": {
+    "globalPages": {
+      "titles": {
+        "settings": "設定",
+        "units": "Units",
+        "unitNew": "新規 Unit",
+        "unitEdit": "Unit を編集",
+        "unit": "Unit #{{id}}",
+        "sidekicks": "Sidekicks",
+        "sidekickNew": "新規 Sidekick",
+        "sidekickEdit": "編集: {{name}}",
+        "servers": "環境",
+        "projects": "プロジェクト",
+        "projectNew": "新規プロジェクト"
+      }
+    },
+    "automationNotice": {
+      "off": "オートメーションは無効になります:\n{{names}}"
+    },
+    "scopeUnknown": {
+      "retry": "再試行"
+    },
+    "terminal": {
+      "paneUnavailable": {
+        "closed": "このペインは閉じられました。ペイン番号が詰まるため、別のペインへは自動で再接続しません"
+      }
+    }
+  },
+  "files": {
+    "upload": {
+      "here": "アップロード…",
+      "reasons": {
+        "unreachable": "サーバーに接続できません"
+      }
+    }
+  },
+  "git": {
+    "issues": {
+      "pullSearchLoaded": "読み込み済みのプルリクエストを検索しています。さらに検索するには「さらに読み込む」を選択してください。",
+      "startThread": "このイシューでスレッドを開始",
+      "title": "イシュー"
+    },
+    "repo": {
+      "discovered": "作業フォルダで見つかったリポジトリ",
+      "discoveryFailed": "作業フォルダを確認できませんでした。サーバーの接続とリポジトリへのアクセス設定を確認して、もう一度試してください。"
+    }
+  },
+  "messages": {
+    "reason": {
+      "serverUnreachable": "相手のサーバーに接続できません"
+    }
+  },
+  "projects": {
+    "settings": {
+      "danger": {
+        "deleteConfirmMessage": "このプロジェクトを削除しますか？スレッド・タスク・会話の記録も一緒に削除します。実行と会話は止めます。リポジトリと、変更のある作業フォルダは残ります。この操作は元に戻せません。",
+        "description": "プロジェクトを削除すると、このプロジェクトのスレッド・タスク・会話の記録、サーバー設定、ウィンドウの登録も一緒に削除します。元に戻せません。リポジトリと、変更のある作業フォルダは残ります。",
+        "leftBehind": {
+          "unitPlaces": "Unit の作業フォルダと窓（消していません）",
+          "worktree": "{{server}} の作業フォルダ",
+          "worktrees": "残した作業フォルダ"
+        },
+        "refused": {
+          "openTerminal": "ターミナルを開く"
+        }
+      }
+    }
+  },
+  "servers": {
+    "danger": {
+      "hostRemoval": {
+        "reasons": {
+          "agentMayStillRun": "agent が動作中かタスクに登録されたままの可能性があるため、フォルダを残しました。",
+          "folderItemsRemaining": "{{count}} 件を削除できませんでした（使用中のファイルがあるかもしれません。つかんでいるプログラムを終了してから、フォルダを手で削除してください）: {{items}}",
+          "hubMisaoFolderUnreadable": "ハブのタスク {{taskName}} から misao のフォルダを読めないため、そのまま残しました。",
+          "hubMisaoPathsUnknown": "ハブの misao フォルダと {{root}} を照合できず、ハブのものかもしれないため残しました。",
+          "misaoLeftInPlace": "misao を残したため、プロセスとフォルダもそのままです。",
+          "misaoMayStillRun": "misao デーモンが動作中の可能性があるため、フォルダを残しました。",
+          "misaoOwnerUnknown": "misao の所有者を特定できないため、プロセスとフォルダを残しました。",
+          "misaoTaskStillRegistered": "misao のタスクが残っているため、デーモンのフォルダはそのままです。",
+          "processesFolderKept": "フォルダは残しました。解決してから削除するか、もう一度サーバーを削除してください。（ほかの利用者のプロセスは、このセッションからは見えません。）",
+          "processesHidden": "次のプロセスは数えていません（ホストがプログラムとコマンドラインを隠していて、AZITO のフォルダから起動するプログラムでもありません）: {{processes}}。"
+        },
+        "removeFromHostDesc": "サーバーを削除する前に、Windows ホストからエージェントを消します。タスクスケジューラのタスクを終了して登録解除し、~\\.azito\\agent フォルダを消します。AZITO はプロセスを自分では止めず、ファイアウォールの規則も消しません。フォルダから動いているプロセスが残っていれば消さずに知らせ（どれかを示します）、規則は一覧と消すコマンドを示します。消せたときだけサーバーを削除します。一致する Claude と Codex の azt-mcp 登録も削除します。共有ハーネスは他のハブでも利用される場合があります。トークンを含む可能性のある operator.env は残ります。",
+        "removeMisaoDesc": "misao のタスクと ~\\.azito\\misao フォルダを消します。このホストの misao で動いている窓はすべて閉じます。同じホストの Windows のハブが使っている misao は消しません。",
+        "staysWindows": "タスク AzitoAgent（次のログオンでエージェントが再び起動します）、そのプロセス、~\\.azito\\agent フォルダ（エージェントのトークンを含む）、Windows ファイアウォールの規則、misao が残ります。",
+        "steps": {
+          "agentSessions": "会話の記録のフォルダ",
+          "folder": "エージェントのフォルダ",
+          "misaoFolder": "misao のフォルダ"
+        }
+      }
+    },
+    "misaoService": {
+      "otherTaskDetail": "AzitoMisao は別のフォルダに属しています。引き継ぐと、そのフォルダの misao はこのタスクから起動されなくなり、その導入のペインは使えなくなります。",
+      "takeoverMessage": "引き継ぐと、別の導入のフォルダの misao はこのタスクから起動されなくなり、その導入のペインは使えなくなります。続けますか？"
+    },
+    "overview": {
+      "maxChatsRunningNote": "上限を小さくしても、動いているチャットは終わりません。上限に達している間は、空くまで新規チャットを始められません。"
+    }
+  },
+  "settings": {
+    "executionProfiles": {
+      "createFirst": "はじめの設定を作成"
+    },
+    "system": {
+      "runningTasks": "実行中または確認待ちのタスク・ワークフローが {{count}} 件あります。終わるのを待つか、停止してから更新してください（ワークフローはスレッドの「ワークフロー」タブの「停止」）。",
+      "runningTasksWarning": "実行中または確認待ちのタスク・ワークフローが {{count}} 件あります。終わるのを待つか、停止してから更新してください（ワークフローはスレッドの「ワークフロー」タブの「停止」）。",
+      "taskWaits": {
+        "running": "実行中です。ウィンドウのメニューから「オペレーションを停止」を選択してください"
+      },
+      "workflowWaits": {
+        "in_progress": "実行中です。スレッドの「ワークフロー」タブの「停止」を押してください",
+        "phase_review": "手順の確認待ちです。「アクション」で答えるか、スレッドの「ワークフロー」タブの「停止」を押してください",
+        "running": "実行中です。スレッドの「ワークフロー」タブの「停止」を押してください",
+        "waiting_input": "質問への返事待ちです。「アクション」で答えるか、スレッドの「ワークフロー」タブの「停止」を押してください"
+      }
+    }
+  },
+  "storage": {
+    "list": {
+      "emptyHint": "ファイルをドロップして追加できます。"
+    },
+    "menu": {
+      "newFile": "新規ファイル",
+      "newFolder": "新規フォルダ",
+      "uploadHere": "アップロード"
+    },
+    "unreachable": {
+      "title": "ストレージに接続できません"
+    }
+  },
+  "tasks": {
+    "actions": {
+      "cleanupRunning": "作業フォルダを片付けている途中です。少し待ってから、もう一度消してください。",
+      "openTerminal": "ターミナルを開く",
+      "worktreeLeft": "作業フォルダ {{path}} は残っています。{{reason}}"
+    }
+  },
+  "transcript": {
+    "conversation": {
+      "pendingInteraction": {
+        "openTerminal": "ターミナルを開く"
+      }
+    },
+    "media": {
+      "retry": "再試行"
+    },
+    "promptBar": {
+      "inputSuggest": {
+        "retry": "再試行"
+      },
+      "placeholder": "メッセージを入力…",
+      "reject": {
+        "codex_trust_prompt": "Codex のフォルダ信頼確認を操作してから送信してください。",
+        "trust_dialog": "Claude のフォルダ信頼確認を操作してから送信してください。"
+      },
+      "threadPlaceholder": "メッセージを入力（/ でコマンド）",
+      "threadPlaceholderShort": "メッセージを入力"
+    },
+    "windowChat": {
+      "openTerminal": "ターミナルで開く"
+    }
+  },
+  "wiki": {
+    "reason": {
+      "new_page": "新規ページ"
+    }
+  },
+  "workspace": {
+    "actions": {
+      "choice": {
+        "remerge": "もう一度マージ",
+        "start": "開始"
+      },
+      "note": {
+        "pressedChanged": "内容が変わりました。選択し直してください"
+      }
+    },
+    "muxKind": {
+      "next": {
+        "misaoNotInstalled": "サーバーの設定の「セットアップ」からインストールできます。",
+        "tmuxMissing": "サーバーの設定の「セットアップ」からインストールできます。"
+      }
+    },
+    "tab": {
+      "labels": {
+        "newSidekick": "新規 Sidekick",
+        "newTask": "新規タスク",
+        "newUnit": "新規 Unit"
+      }
+    },
+    "thread": {
+      "errors": {
+        "conversations_left": "アーカイブはされましたが、会話を停止できませんでした。元に戻してから、もう一度アーカイブすると片付きます（{{error}}）",
+        "conversations_require_operator": "実行中の会話のあるスレッドをアーカイブできるのは、管理する端末だけです",
+        "project_required": "プロジェクトを選択してください"
+      }
+    },
+    "workflow": {
+      "batch": {
+        "count": {
+          "running": "実行中"
+        },
+        "next": {
+          "abort_failed": "親の作業フォルダを元の状態にして、「もう一度マージ」を選択してください。",
+          "batch_interrupted": "続きから開始してください。",
+          "branch_changed": "親の作業フォルダを元の枝に戻して、「もう一度マージ」を選択してください。",
+          "carried_missing": "親の枝を確かめ、入れ直すなら「もう一度マージ」を選択してください。",
+          "carried_unreadable": "親の作業フォルダを確かめて、「もう一度マージ」を選択してください。",
+          "child_failed": "サブスレッドを開いて原因を確かめ、「AI にもう一度やらせる」か「とばして先へ」を選択してください。",
+          "child_lost": "サブスレッドの作業フォルダを確かめ、「AI にもう一度やらせる」を選択してください。",
+          "child_stopped": "続けるなら「AI にもう一度やらせる」、要らなければ「とばして先へ」を選択してください。",
+          "dependency_gone": "このまま進めるなら「AI にもう一度やらせる」を選択してください。",
+          "fix_blocked_by_untracked": "サブの作業フォルダで、そのファイルを消すか移してから、「AI にもう一度やらせる」を選択してください。ぶつかりの直しがもう一度実行されます。",
+          "fix_without_merge": "サブの作業フォルダで親の枝をマージしてコミットし、「もう一度マージ」を選択してください。",
+          "git_still_running": "親の作業フォルダの Git が終わるまで待ってください。",
+          "head_changed": "サブの作業フォルダの履歴を確かめてください。",
+          "identity_missing": "親の作業フォルダで git config の user.name と user.email を設定し、「もう一度マージ」を選択してください。",
+          "insufficient_resources": "空くと自動で開始します。急ぐときは、ほかの作業を停止してください。",
+          "item_gone": "まとめを開始し直してください。",
+          "item_run_active": "その実行が終わってから開始し直してください。",
+          "merge_check": "原因を直して、「もう一度マージ」を選択してください。",
+          "merge_conflict": "親の作業フォルダでサブの枝をマージしてコミットし、「もう一度マージ」を選択してください。",
+          "merge_failed": "親の作業フォルダの状態を確かめて、「もう一度マージ」を選択してください。",
+          "merge_left_in_progress": "親の作業フォルダでマージを終えてコミットし、「もう一度マージ」を選択してください（やめられない場合があります）。",
+          "merge_leftovers": "親の作業フォルダで、残ったファイルを消すかコミットしてから「もう一度マージ」を選択してください。",
+          "merge_refused": "親の作業フォルダの状態を確かめて、「もう一度マージ」を選択してください。",
+          "merge_timeout": "親の作業フォルダに残ったものを片付けて、「もう一度マージ」を選択してください。",
+          "merge_unexpected": "親の作業フォルダの履歴を確かめて、「もう一度マージ」を選択してください。",
+          "operation_in_progress": "親の作業フォルダで操作を終えるかやめて、「もう一度マージ」を選択してください。",
+          "owned_by_batch": "ほかのまとめが終わってから開始し直してください。",
+          "parent_moved": "親の作業フォルダの履歴を確かめ、よければ「もう一度マージ」を選択してください。",
+          "parent_uncommitted": "親の作業フォルダで、そのファイルをコミットするか元に戻してから「もう一度マージ」を選択してください。",
+          "resume_changed": "サブの作業フォルダを確かめ、よければ「AI にもう一度やらせる」を選択してください。",
+          "server_unsupported": "このサブスレッドは「とばして先へ」を選び、あとで手でマージしてください。",
+          "start_refused": "元の文の原因を直して、「AI にもう一度やらせる」を選択してください。",
+          "sub_branch_changed": "サブの作業フォルダを元の枝に戻して、「もう一度マージ」を選択してください。",
+          "sub_changed": "サブの作業フォルダを確かめ、よければ「もう一度マージ」を選択してください。",
+          "sub_not_done": "サブスレッドの実行を確かめ、「AI にもう一度やらせる」を選択してください。",
+          "sub_operation_in_progress": "サブの作業フォルダで操作を終えるかやめて、「もう一度マージ」を選択してください。",
+          "sub_uncommitted": "サブの作業フォルダで、そのファイルを .gitignore に追加するか、消すか、コミットしてから「もう一度マージ」を選択してください。",
+          "sub_worktree_missing": "作業フォルダを戻すか、「AI にもう一度やらせる」を選択してください。消えたフォルダの登録は自動で片付けます。",
+          "uncommitted_changed": "サブの作業フォルダの変更を確かめてください。",
+          "unsupported_branch_name": "親の作業フォルダでマージしてコミットし、「もう一度マージ」を選択してください。",
+          "worktree_gone": "「AI にもう一度やらせる」で、新しい作業フォルダから開始してください。消えたフォルダの登録は自動で片付けます。",
+          "worktree_missing": "親の作業フォルダを戻して、「もう一度マージ」を選択してください。",
+          "worktree_unreadable": "サブの作業フォルダを確かめてください。",
+          "would_overwrite": "親の作業フォルダで、そのファイルを移すか、消すか、コミットしてから「もう一度マージ」を選択してください。"
+        }
+      },
+      "batchStart": {
+        "verdict": {
+          "choose": "選択してください",
+          "merge": "マージだけ"
+        }
+      },
+      "kept": {
+        "deleteAnyway": "作業フォルダを残してタスクを削除",
+        "moved_aside": "作業フォルダの名前を元に戻せないため、残しました。開いているプロセスを閉じてから、名前を戻してください（{{detail}}）。",
+        "partly_removed": "途中まで消えています。中を確かめてから、フォルダを手で消し、リポジトリで git worktree prune を実行してください（{{detail}}）。",
+        "title": "作業フォルダを残しました"
+      },
+      "problem": {
+        "branch_changed": "前の作業ツリーの枝が替わっています。元の枝に戻すか、「新しく」を選択してください。",
+        "branch_exists": "前の実行の枝に、まだマージされていないコミットがあります。別の作業の枝の名前を指定するか、その枝を整理してください。",
+        "extra_args_unsupported": "追加の引数がある実行設定は使えません。引数の無い実行設定を選択してください。",
+        "folder_being_removed": "作業フォルダを消している途中です。少し待って、もう一度開始してください。",
+        "folder_moved": "プロジェクトのフォルダの実体が変わりました。フォルダの登録を確かめてください。",
+        "folder_unavailable": "プロジェクトのフォルダを開けません。場所があるか確かめてください。",
+        "harness_unsupported": "この実行設定のハーネスは、まだステップを動かせません。Claude Code の実行設定を選択してください。",
+        "hub_stopping": "ハブを終了しているところのため、停止していません。起動のあとに、もう一度停止してください。",
+        "id_reused": "同じ送信の番号が別の内容で使われています。もう一度「開始」を押してください。",
+        "insufficient_resources": "サーバーの空きが足りないため、開始していません。",
+        "isolated_server": "隔離サーバーでは動きません。ハブと同じマシンのサーバーを選択してください。",
+        "item_choice_required": "前の作業の扱いを選択してください。",
+        "item_previous_worktree": "前の作業フォルダがあります。続きからにするか、外してください。",
+        "item_run_active": "実行が動いています。終わるか、停止するまで選べません。",
+        "item_steps_still_running": "前の実行が止まったと確かめられていません。開いて、もう一度停止してください。",
+        "item_unreadable": "作業フォルダを読めません。",
+        "items_required": "対象のサブスレッドを選択してください。",
+        "no_previous_worktree": "続きから始められる作業ツリーがありません。「新しく」を選択してください。",
+        "no_project_folder": "プロジェクトのフォルダが未登録です。プロジェクトの設定で登録してください。",
+        "not_a_repository": "フォルダが git リポジトリではありません。",
+        "outside_project": "指定のフォルダがプロジェクトの外です。プロジェクト内のフォルダにしてください。",
+        "previous_batch_unsettled": "前のまとめが、まだ終わったと確かめられていません。該当のサブスレッドを開いて停止してください。",
+        "repository_unavailable": "リポジトリを読めません。サーバーとフォルダを確かめてください",
+        "run_active": "このスレッドの実行が動いているか、待っています。停止するか、終わるまで待ってください。",
+        "server_not_found": "サーバーが見つかりません。別のサーバーを選択してください。",
+        "server_required": "サーバーを選択してください。",
+        "server_unsupported": "ハブと同じマシンのサーバーを選択してください。",
+        "start_withdrawn": "この開始は取り下げられています。もう一度「開始」を押してください。",
+        "target_needs_issues": "イシューのトリガーには、対象もイシューが要ります",
+        "thread_archived": "スレッドがしまわれています。元に戻してから開始してください。",
+        "trigger_not_allowed": "このワークフローは、このトリガーで開始できません",
+        "trust_required": "プロジェクトのフォルダが信頼されていません。内容を確かめて信頼してください。",
+        "workflow_many_targets": "まとめて扱うワークフローは使えません。ほかのワークフローを選択してください",
+        "workflow_not_standalone": "このワークフローは、ほかのワークフローから使われるもので、単独では開始できません。",
+        "worktree_missing": "前の作業ツリーがなくなっています。「新しく」を選択してください。",
+        "worktree_other_server": "前の作業ツリーは別のサーバーにあります。そのサーバーを選ぶか、「新しく」を選択してください。"
+      }
+    }
+  }
+}

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useConfirm } from '../../hooks/useConfirm';
 import { useToast } from '../../hooks/useToast';
 import { ACTIVE_PROJECT_KEY } from '../../pages/workspace/types';
+import { setNewScreenWording } from '../../i18n/newScreenWording';
 import { readFrameChoice, saveFrameChoice, type WorkspaceFrame } from './frameChoice';
 import { getUnsavedWork, listNames } from './unsavedWork';
 
@@ -70,6 +71,8 @@ export function FrameProvider({ children }: { children: ReactNode }) {
     }
     // Before the current screen is drawn: it reads the saved project, which another tab may have changed.
     if (next === 'current' && shownProject.current) saveCurrentProject(shownProject.current);
+    // Before the other screen is drawn, and while the open parts listen.
+    setNewScreenWording(next === 'next');
     setFrame(next);
     setDestination(to ?? null);
     if (!saveFrameChoice(next)) showToast(t('frame.saveFailed'), { error: true });

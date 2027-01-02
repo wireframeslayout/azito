@@ -74,13 +74,13 @@ const create = () => screen.getByRole('button', { name: 'Create' }) as HTMLButto
 
 it('says why a workflow and a choice cannot be had before they are pressed', async () => {
   await show();
-  expect((screen.getByRole('option', { name: /MANUAL — This workflow cannot be started this way/ }) as HTMLOptionElement).disabled).toBe(true);
+  expect((screen.getByRole('option', { name: /MANUAL — This workflow cannot be started by this trigger/ }) as HTMLOptionElement).disabled).toBe(true);
   choose('Workflow', 'fix');
   fireEvent.click(screen.getByRole('radio', { name: 'When an issue is labelled' }));
   await settle();
   const fixed = screen.getByRole('radio', { name: /A fixed request/ }) as HTMLInputElement;
   expect(fixed.disabled).toBe(true);
-  expect(screen.getByText('Starting on issues needs issues as the target')).toBeTruthy();
+  expect(screen.getByText('An issue trigger needs issues as the target')).toBeTruthy();
   expect((screen.getByRole('radio', { name: 'Issues of a repository' }) as HTMLInputElement).checked).toBe(true);
 });
 
@@ -150,7 +150,7 @@ it('does not overwrite what was saved elsewhere, and loads it when asked', async
   const current = automation({ rev: 2, name: 'Renamed' });
   answers['PUT /api/automations/:id'] = () => ({ status: 409, body: { error: 'changed', code: 'rev_conflict', automation: current } });
   await show(automation({ enabled: true }));
-  expect(screen.getByText('Saving turns it off. Check it and turn it on again.')).toBeTruthy();
+  expect(screen.getByText('Saving disables it. Check it and enable it again.')).toBeTruthy();
   type('Name', 'Mine');
   await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save' })));
   expect(props.onSaved).not.toHaveBeenCalled();

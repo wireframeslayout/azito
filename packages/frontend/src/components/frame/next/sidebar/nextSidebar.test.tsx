@@ -116,20 +116,20 @@ describe('the sidebar of the new screen', () => {
     expect(button('Projects')).toHaveAttribute('aria-current', 'page');
   });
 
-  it('has "New thread" first among its rows, which asks the screen for the form', async () => {
+  it('has "New" first among its rows, which asks the screen for the form', async () => {
     const router = await mount('/settings/appearance');
-    await screen.findByRole('button', { name: 'New thread' });
+    await screen.findByRole('button', { name: 'New' });
     const rows = screen.getByRole('navigation', { name: 'Destinations' }).querySelectorAll('li > button:first-child');
-    expect(rows[0]).toHaveTextContent('New thread');
-    await press('New thread');
+    expect(rows[0]).toHaveTextContent('New');
+    await press('New');
     expect(router.state.location.pathname).toBe('/');
   });
 
-  it('has no "New thread" on a read device', async () => {
+  it('has no "New" on a read device', async () => {
     mocks.readOnly = true;
     await mount('/workspace/3');
     await screen.findByRole('button', { name: 'Environments' });
-    expect(screen.queryByRole('button', { name: 'New thread' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New' })).not.toBeInTheDocument();
   });
 
   it('opens the add dialog from the environments row, and not on a read device', async () => {
