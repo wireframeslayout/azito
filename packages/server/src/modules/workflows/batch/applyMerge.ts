@@ -5,7 +5,7 @@ import type { RunAttempt, RunItem, SqliteRunItemRepository } from './SqliteRunIt
 
 /** The attempt whose merge conflicted, which `fix` is to take in: the one before it, fixes made again passed over. */
 export function conflictedBefore(attempts: readonly RunAttempt[], fix: RunAttempt): RunAttempt {
-  return attempts.filter((each) => each.number < fix.number && !each.fixAgain).at(-1)!;
+  return attempts.slice(0, fix.number - 1).filter((each) => !each.fixAgain).at(-1)!;
 }
 
 /** An item is given one run to resolve a conflict, ever: whether it has been made. */
