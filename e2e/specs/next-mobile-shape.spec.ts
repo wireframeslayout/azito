@@ -221,6 +221,57 @@ test('closes a tab from the band with "back": back where it was opened from, and
   await context.close();
 });
 
+test('stays on the file when told to keep the edit, and goes back once it is to be closed', async ({ browser }) => {
+  const file = path.join(hub.projectDir, 'edited.txt');
+  writeFileSync(file, '一行\n');
+  const tab = { id: `file:local:${file}`, kind: 'file', title: 'edited.txt', openerId: null, data: { serverName: 'local', path: file, projectId: hub.projectId } };
+  const { context, page } = await phone(browser, { storage: savedTabs([tab]) });
+  await page.goto(hub.harness.baseUrl);
+  const editor = page.locator('.cm-content').filter({ visible: true });
+  await editor.tap();
+  await page.keyboard.type('書きかけ');
+  const choose = async () => {
+    await page.locator('.mobile-back-more').tap();
+    await page.getByRole('dialog', { name: 'この画面のメニュー' }).getByRole('button', { name: 'タブを閉じる' }).tap();
+  };
+  const question = page.getByRole('alertdialog');
+  await choose();
+  await question.getByRole('button', { name: 'キャンセル' }).tap();
+  await expect(question).toHaveCount(0);
+  await expect(editor).toContainText('書きかけ');
+  await expect(list(page)).toBeHidden();
+
+  await choose();
+  await question.getByRole('button', { name: '破棄して閉じる' }).tap();
+  await expect(list(page)).toBeVisible();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('azito.frame.next.tabs')!.includes('edited.txt'))).toBe(false);
+  await context.close();
+});
+
+test('closes a thread\'s tab from the menu of its heading, and a project\'s from the band with "back"', async ({ browser }) => {
+  const title = '見出しから閉じる仕事';
+  const { id } = await thread(title);
+  const { context, page } = await phone(browser);
+  await page.goto(hub.harness.baseUrl);
+  const saved = () => page.evaluate(() => localStorage.getItem('azito.frame.next.tabs') ?? '');
+  await row(page, title).tap();
+  await expect.poll(saved).toContain(`thread:${id}`);
+  await header(page).getByRole('button', { name: 'スレッドのメニュー' }).tap();
+  await page.getByRole('dialog', { name: 'スレッドのメニュー' }).getByRole('button', { name: 'タブを閉じる' }).tap();
+  await expect(list(page)).toBeVisible();
+  await expect.poll(saved).not.toContain(`thread:${id}`);
+
+  await bottom(page).getByRole('button', { name: 'プロジェクト' }).tap();
+  await page.getByRole('button').filter({ has: page.getByText('chat', { exact: true }) }).tap();
+  await expect(page.locator('.mobile-back-bar')).toBeVisible();
+  await expect.poll(saved).toContain('"project"');
+  await page.locator('.mobile-back-more').tap();
+  await page.getByRole('dialog', { name: 'この画面のメニュー' }).getByRole('button', { name: 'タブを閉じる' }).tap();
+  await expect.poll(saved).not.toContain('"project"');
+  await expect(page).toHaveURL(/\/projects$/);
+  await context.close();
+});
+
 test('has a title, search and two folding parts over the list, and no "⋯" on its rows', async ({ browser }) => {
   await thread('一覧の形の仕事');
   const { context, page } = await phone(browser);
@@ -342,30 +393,120 @@ test('keeps the active windows under the list, open, within half of it, and fold
   await context.close();
 });
 
-test('draws and reads nothing for the tabs not seen, with thirty of them open', async ({ browser }) => {
-  const tabs = Array.from({ length: 30 }, (_, i) => {
-    const file = path.join(hub.projectDir, `many-${i}.txt`);
-    writeFileSync(file, `${i}\n`);
-    return { id: `file:local:${file}`, kind: 'file', title: `many-${i}.txt`, openerId: null, data: { serverName: 'local', path: file, projectId: hub.projectId } };
+test('keeps an edit and how far a file was scrolled, in a tab no longer drawn', async ({ browser }) => {
+  const tabs = Array.from({ length: 5 }, (_, i) => {
+    const file = path.join(hub.projectDir, `kept-${i}.txt`);
+    writeFileSync(file, Array.from({ length: 300 }, (_, n) => `${i}: ${n} 行目`).join('\n'));
+    return { id: `file:local:${file}`, kind: 'file', title: `kept-${i}.txt`, openerId: null, data: { serverName: 'local', path: file, projectId: hub.projectId } };
   });
-  const measured: string[] = [];
-  for (const count of [1, 30]) {
-    const { context, page } = await phone(browser, { storage: savedTabs(tabs.slice(0, count)) });
-    const reads: string[] = [];
-    page.on('request', (request) => { if (request.url().includes('/files/content')) reads.push(request.url()); });
+  const { context, page } = await phone(browser, { storage: savedTabs(tabs) });
+  await page.goto(hub.harness.baseUrl);
+  const editor = page.locator('.cm-content').filter({ visible: true });
+  const scroller = page.locator('.cm-scroller').filter({ visible: true });
+  await editor.tap();
+  await page.keyboard.type('書きかけ');
+  await scroller.evaluate((element) => { element.scrollTop = 1200; });
+  const at = await scroller.evaluate((element) => element.scrollTop);
+  expect(at).toBeGreaterThan(600);
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  for (const tab of tabs.slice(1)) await page.getByRole('tab', { name: tab.title, exact: true }).click();
+  await page.setViewportSize(PHONE);
+  const first = page.locator('.next-tab-panel').first();
+  await expect.poll(() => first.evaluate((element) => (element as HTMLElement).style.contentVisibility)).toBe('hidden');
+  // "Back" through the four opened after it.
+  for (let i = 3; i >= 0; i--) {
+    await page.evaluate(() => history.back());
+    await expect(page.locator('.mobile-back-bar')).toContainText(`kept-${i}.txt`);
+  }
+  await expect.poll(() => scroller.evaluate((element) => element.scrollTop)).toBe(at);
+  await scroller.evaluate((element) => { element.scrollTop = 0; });
+  await expect(editor).toContainText('書きかけ');
+  await context.close();
+});
+
+/** What thirty tabs cost on the list of a phone: requests and script time over ten idle seconds, the page and its memory. */
+async function cost(page: Page, label: string, ways: { open: () => Promise<unknown>; toList: () => Promise<unknown> }): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Performance.enable');
+  const script = async () => (await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'ScriptDuration')!.value;
+  const requests: string[] = [];
+  const count = (request: { url: () => string }) => { if (request.url().includes('/api/')) requests.push(new URL(request.url()).pathname.replace(/\d+/g, 'N')); };
+  await page.waitForTimeout(3_000);
+  page.on('request', count);
+  const before = await script();
+  await page.waitForTimeout(10_000);
+  const spent = (await script()) - before;
+  page.off('request', count);
+  await cdp.send('HeapProfiler.collectGarbage');
+  const { usedSize } = await cdp.send('Runtime.getHeapUsage');
+  const nodes = await page.evaluate(() => document.getElementsByTagName('*').length);
+  const topPanels = page.locator('.next-frame-content > .next-tab-split > .next-tab-panels > .next-tab-panel');
+  const panels = await topPanels.count();
+  const drawn = await topPanels.evaluateAll((elements) => elements.filter((element) => (element as HTMLElement).style.contentVisibility !== 'hidden').length);
+  expect(drawn).toBeLessThanOrEqual(3);
+  // From the row pressed to the item, and from "‹" to the list.
+  const times: string[] = [];
+  for (let i = 0; i < 3; i++) {
+    await ways.open();
+    await expect(list(page)).toBeHidden();
+    const started = Date.now();
+    await ways.toList();
+    await expect(list(page)).toBeVisible();
+    times.push(`${Date.now() - started}`);
+  }
+  const byPath = Object.entries(requests.reduce<Record<string, number>>((sum, url) => ({ ...sum, [url]: (sum[url] ?? 0) + 1 }), {}));
+  console.log(`${label}: ${panels} panels kept (${drawn} drawn), ${requests.length} requests/10s ${JSON.stringify(byPath)}, script ${Math.round(spent * 1000)} ms/10s, ${nodes} elements, heap ${(usedSize / 1048576).toFixed(1)} MB, list in ${times.join('/')} ms`);
+}
+
+for (const count of [1, 30]) {
+  test(`costs of ${count} of thirty threads opened one after another from the list`, async ({ browser }) => {
+    test.setTimeout(240_000);
+    await post('/sessions/trust', { projectId: hub.projectId, serverName: 'local', path: hub.projectDir });
+    // Thirty rows in the list either way: only the number of tabs differs.
+    const titles = Array.from({ length: 30 }, (_, i) => `測る仕事 ${count}-${String(i + 1).padStart(2, '0')}`);
+    for (const [i, title] of titles.entries()) {
+      const { id } = await thread(title);
+      // Two of them with a conversation that has answered (no more processes than that at once).
+      if (i < 2) {
+        const session = await post<{ id: number }>('/sessions', { projectId: hub.projectId, serverName: 'local', taskId: id });
+        await post(`/sessions/${session.id}/turns`, { id: randomUUID(), text: 'こんにちは' });
+      }
+    }
+    const { context, page } = await phone(browser);
+    await page.goto(hub.harness.baseUrl);
+    for (const title of titles.slice(-count)) {
+      await row(page, `${title}(?!\\d)`).tap();
+      await expect(heading(page, title)).toBeVisible();
+      await upButton(page).tap();
+      await expect(list(page)).toBeVisible();
+    }
+    await cost(page, `${count} threads`, { open: () => page.goForward(), toList: () => upButton(page).tap() });
+    await context.close();
+  });
+
+  test(`costs of ${count} files opened one after another`, async ({ browser }) => {
+    test.setTimeout(240_000);
+    const tabs = Array.from({ length: count }, (_, i) => {
+      const file = path.join(hub.projectDir, `many-${i}.ts`);
+      writeFileSync(file, Array.from({ length: 300 }, (_, n) => `export const value${n} = ${n}; // ${i}`).join('\n'));
+      return { id: `file:local:${file}`, kind: 'file', title: `many-${i}.ts`, openerId: null, data: { serverName: 'local', path: file, projectId: hub.projectId } };
+    });
+    const { context, page } = await phone(browser, { storage: savedTabs(tabs) });
     await page.goto(hub.harness.baseUrl);
     await expect(page.locator('.cm-content').filter({ visible: true })).toBeVisible();
-    const drawn = await page.locator('.next-tab-panel').count();
-    const started = Date.now();
-    await upButton(page).tap();
+    // Each is brought to the front in the row of a wide screen, which a phone turned on its side or unfolded has.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    for (const tab of tabs) {
+      await page.getByRole('tab', { name: tab.title, exact: true }).click();
+      await expect(page.locator('.cm-content').filter({ visible: true })).toContainText(`// ${tabs.indexOf(tab)}`);
+    }
+    await page.setViewportSize(PHONE);
+    // Every file opened is a step back: the list is reached by the bottom menu.
+    const toList = () => bottom(page).getByRole('button', { name: /^スレッド/ }).tap();
+    await toList();
     await expect(list(page)).toBeVisible();
-    const listed = Date.now() - started;
-    await page.waitForTimeout(3_000);
-    const nodes = await page.evaluate(() => document.getElementsByTagName('*').length);
-    measured.push(`${count} tabs: ${drawn} panel drawn, ${reads.length} file read, ${nodes} elements, list in ${listed} ms`);
-    expect(drawn).toBe(1);
-    expect(reads).toHaveLength(1);
+    await cost(page, `${count} files`, { open: () => page.goBack(), toList });
     await context.close();
-  }
-  console.log(measured.join('\n'));
-});
+  });
+}
